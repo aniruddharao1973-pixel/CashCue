@@ -181,6 +181,82 @@ test('Ingests valid debit & credit notifications, ignores OTP & duplicates', asy
   await request(app)
     .delete(`/api/transactions/${gpayFirstRes.body.transaction.id}`)
     .set('Authorization', `Bearer ${token}`);
+
+  // Rapid back-to-back debits of same amount (₹1) within 2 seconds to different people must BOTH track
+  const nowMs = Date.now();
+  const rapidDebit1 = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 sent to VENKAT RAO',
+      body: 'Amount debited from XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: new Date(nowMs).toISOString(),
+    });
+  assert.equal(rapidDebit1.status, 201);
+  assert.equal(rapidDebit1.body.processed, true);
+
+  const rapidDebit2 = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 sent to VAIBHAV VINOD',
+      body: 'Amount debited from XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: new Date(nowMs + 2000).toISOString(),
+    });
+  assert.equal(rapidDebit2.status, 201);
+  assert.equal(rapidDebit2.body.processed, true);
+
+  // Rapid back-to-back credits of same amount (₹1) within seconds from multiple people must ALL track
+  const rapidCredit1 = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 received from VAIBHAV VINOD',
+      body: 'Amount credited to XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: new Date(nowMs + 4000).toISOString(),
+    });
+  assert.equal(rapidCredit1.status, 201);
+  assert.equal(rapidCredit1.body.processed, true);
+
+  const rapidCredit2 = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 received from SREERAG P K',
+      body: 'Amount credited to XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: new Date(nowMs + 6000).toISOString(),
+    });
+  assert.equal(rapidCredit2.status, 201);
+  assert.equal(rapidCredit2.body.processed, true);
+
+  // Same person sending ₹1 again 6 seconds later must also track
+  const rapidCredit3SamePerson = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 received from SREERAG P K',
+      body: 'Amount credited to XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: new Date(nowMs + 12000).toISOString(),
+    });
+  assert.equal(rapidCredit3SamePerson.status, 201);
+  assert.equal(rapidCredit3SamePerson.body.processed, true);
+
+  for (const id of [
+    rapidDebit1.body.transaction.id,
+    rapidDebit2.body.transaction.id,
+    rapidCredit1.body.transaction.id,
+    rapidCredit2.body.transaction.id,
+    rapidCredit3SamePerson.body.transaction.id,
+  ]) {
+    await request(app)
+      .delete(`/api/transactions/${id}`)
+      .set('Authorization', `Bearer ${token}`);
+  }
 });
 
 test('Bank tracking toggle blocks incoming notifications when disabled', async () => {

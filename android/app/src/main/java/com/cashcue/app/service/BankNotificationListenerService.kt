@@ -54,7 +54,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.joinToString(" ")?.trim().orEmpty()
 
-        val body = listOf(bigText, normalText, textLines).maxByOrNull { it.length }.orEmpty()
+        val body = bigText.ifBlank { normalText }.ifBlank { textLines }
         if (rawTitle.isBlank() && body.isBlank()) return
 
         val appLabel = resolveAppLabel(pkg)

@@ -232,10 +232,21 @@ function detectPaymentApp(text, packageName) {
   return 'Bank SMS';
 }
 
-function buildNotificationHash({ type, amount, upiReference, bankName, accountNumberMasked, transactionDate, body }) {
+function buildNotificationHash({
+  type,
+  amount,
+  upiReference,
+  bankName,
+  accountNumberMasked,
+  transactionDate,
+  packageName,
+  counterparty,
+  title,
+  body,
+}) {
   const key = upiReference
     ? `${type}|${amount.toFixed(2)}|REF:${upiReference.toUpperCase()}`
-    : `${type}|${amount.toFixed(2)}|${bankName}|${accountNumberMasked}|${Math.floor(transactionDate.getTime() / 60000)}|${(body || '').trim().toLowerCase().slice(0, 80)}`;
+    : `${type}|${amount.toFixed(2)}|${bankName}|${accountNumberMasked}|${packageName || ''}|${(counterparty || '').trim().toLowerCase()}|${(title || '').trim().toLowerCase().slice(0, 80)}|${(body || '').trim().toLowerCase().slice(0, 80)}|${Math.floor(transactionDate.getTime() / 5000)}`;
   return crypto.createHash('sha256').update(key).digest('hex');
 }
 
@@ -282,6 +293,9 @@ function parseBankNotification({ title = '', body = '', packageName = '', receiv
     bankName,
     accountNumberMasked,
     transactionDate,
+    packageName,
+    counterparty,
+    title,
     body,
   });
 

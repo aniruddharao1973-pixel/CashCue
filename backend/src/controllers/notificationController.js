@@ -102,21 +102,39 @@ async function ingestNotification(req, res, next) {
       type: d.type,
     });
 
-    // Deduplicate companion notifications from bank app + UPI app (e.g. Kotak Bank + GPay) within +/- 5 minutes
+function isCounterpartyCompatible(a, b) {
+  const normA = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const normB = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!normA || !normB) return true;
+  return normA === normB || normA.startsWith(normB) || normB.startsWith(normA);
+}
+
+function isBankPlusUpiCompanionPair(existing, incoming) {
+  const existingUnknown = !existing.bank_name || existing.bank_name === 'Unknown Bank';
+  const incomingUnknown = !incoming.bankName || incoming.bankName === 'Unknown Bank';
+  // Only merge when one alert is from the bank app and the companion alert is from a UPI app (Unknown Bank)
+  return existingUnknown !== incomingUnknown;
+}
+
+    // Deduplicate true companion notifications (Bank app + UPI app) within +/- 30 seconds for the same person
     const companionRes = await query(
       `SELECT * FROM transactions
        WHERE user_id = $1
          AND source = 'notification'
          AND type = $2
          AND amount = $3
-         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 300
+         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 30
        ORDER BY id DESC
-       LIMIT 1`,
+       LIMIT 5`,
       [userId, d.type, d.amount, d.transactionDate]
     );
 
-    if (companionRes.rows.length > 0) {
-      const existing = companionRes.rows[0];
+    const companionMatch = companionRes.rows.find(
+      (row) => isBankPlusUpiCompanionPair(row, d) && isCounterpartyCompatible(row.counterparty, d.counterparty)
+    );
+
+    if (companionMatch) {
+      const existing = companionMatch;
       const nextBankId = existing.bank_account_id || (bankAccount ? bankAccount.id : null);
       const nextBankName =
         existing.bank_name === 'Unknown Bank' && d.bankName !== 'Unknown Bank'
