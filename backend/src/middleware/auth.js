@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { getJwtSecret } = require('../config/env');
 
 function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization || '';
@@ -9,10 +10,7 @@ function authMiddleware(req, res, next) {
   }
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'cashcue_dev_fallback_secret'
-    );
+    const decoded = jwt.verify(token, getJwtSecret());
     req.user = {
       id: decoded.userId,
       email: decoded.email,

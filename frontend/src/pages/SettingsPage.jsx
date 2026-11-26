@@ -1,13 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   Bell,
   Camera,
+  CheckCircle2,
+  Clock,
   Download,
   Lock,
+  Monitor,
   Moon,
   Palette,
   RefreshCw,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
@@ -22,10 +29,19 @@ import AvatarBadge from '../components/AvatarBadge';
 
 const SETTINGS_TABS = [
   { key: 'profile', label: 'Profile & Photo', icon: User },
-  { key: 'security', label: 'Security Vault', icon: Shield },
+  { key: 'security', label: 'Security Vault & Activity', icon: Shield },
   { key: 'appearance', label: 'Appearance', icon: Palette },
   { key: 'notifications', label: 'Notifications & Logs', icon: Bell },
   { key: 'backup', label: 'Backup & Restore', icon: Download },
+];
+
+const AUTO_LOCK_OPTIONS = [
+  { value: 30, label: '30 sec' },
+  { value: 60, label: '1 min (Recommended)' },
+  { value: 120, label: '2 min' },
+  { value: 300, label: '5 min' },
+  { value: 600, label: '10 min' },
+  { value: 0, label: 'Off' },
 ];
 
 function compressImageToSquareBase64(file) {
@@ -53,12 +69,21 @@ function compressImageToSquareBase64(file) {
   });
 }
 
+function formatAutoLockLabel(seconds) {
+  const s = Number(seconds ?? 60);
+  if (s === 0) return 'Disabled';
+  if (s < 60) return `${s}s inactivity`;
+  if (s === 60) return '1 min (60s)';
+  return `${Math.round(s / 60)} min`;
+}
+
 export default function SettingsPage() {
   const { user, updateUserState, lockApp } = useAuth();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
 
   const [activeTab, setActiveTab] = useState('profile');
+  const [activityTab, setActivityTab] = useState('logins'); // 'logins' | 'failed'
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [profilePhoto, setProfilePhoto] = useState(user?.profilePhoto || '');
@@ -67,8 +92,27 @@ export default function SettingsPage() {
     Boolean(user?.notificationAccessEnabled)
   );
   const [pinEnabled, setPinEnabled] = useState(Boolean(user?.pinEnabled));
+  const [autoLockSeconds, setAutoLockSeconds] = useState(Number(user?.autoLockSeconds ?? 60));
   const [pinInput, setPinInput] = useState('');
   const [logs, setLogs] = useState([]);
+  const [securityActivity, setSecurityActivity] = useState({
+    loginActivity: [],
+    failedAttempts: [],
+    summary: { totalLogins: 0, failedTotal: 0, failedLast24h: 0, lastLoginAt: null, autoLockSeconds: 60 },
+  });
+  const [loadingActivity, setLoadingActivity] = useState(false);
+
+  const loadSecurityActivity = useCallback(async () => {
+    setLoadingActivity(true);
+    try {
+      const data = await settingsApi.securityActivity();
+      setSecurityActivity(data);
+    } catch {
+      // ignore transient failures
+    } finally {
+      setLoadingActivity(false);
+    }
+  }, []);
 
   useEffect(() => {
     settingsApi
@@ -81,6 +125,7 @@ export default function SettingsPage() {
         setCurrency(s.currency || 'INR');
         setNotificationAccessEnabled(Boolean(s.notificationAccessEnabled));
         setPinEnabled(Boolean(s.pinEnabled));
+        setAutoLockSeconds(Number(s.autoLockSeconds ?? 60));
         updateUserState(s);
       })
       .catch(() => {});
@@ -89,7 +134,9 @@ export default function SettingsPage() {
       .logs()
       .then((res) => setLogs(res.logs || []))
       .catch(() => {});
-  }, []);
+
+    loadSecurityActivity();
+  }, [loadSecurityActivity]);
 
   const persistPhotoCache = (nextPhoto) => {
     if (!user?.email) return;
@@ -145,10 +192,20 @@ export default function SettingsPage() {
   const handleUpdatePreferences = async (patch) => {
     const isThemeOnly = Boolean(patch.theme) && Object.keys(patch).length === 1;
     if (patch.theme) setTheme(patch.theme);
+    if (patch.autoLockSeconds !== undefined) setAutoLockSeconds(Number(patch.autoLockSeconds));
     try {
       const res = await settingsApi.updatePreferences(patch);
       updateUserState(res.settings);
-      if (!isThemeOnly) toast.success('Preferences saved');
+      if (res.settings?.autoLockSeconds !== undefined) {
+        setAutoLockSeconds(Number(res.settings.autoLockSeconds));
+      }
+      if (!isThemeOnly) {
+        toast.success(
+          patch.autoLockSeconds !== undefined
+            ? `Auto-Lock set to ${formatAutoLockLabel(patch.autoLockSeconds)}`
+            : 'Preferences saved'
+        );
+      }
     } catch (err) {
       if (!isThemeOnly) {
         toast.error(err.response?.data?.error || 'Failed to save preferences');
@@ -167,7 +224,8 @@ export default function SettingsPage() {
       setPinEnabled(true);
       setPinInput('');
       updateUserState(res.settings);
-      toast.success('4-Digit Security PIN enabled');
+      toast.success('4-Digit Security PIN updated');
+      loadSecurityActivity();
     } catch (err) {
       toast.error(err.response?.data?.error || 'PIN must be exactly 4 digits');
     }
@@ -179,6 +237,7 @@ export default function SettingsPage() {
       setPinEnabled(false);
       updateUserState(res.settings);
       toast.info('4-Digit Security PIN disabled');
+      loadSecurityActivity();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to disable PIN');
     }
@@ -217,14 +276,90 @@ export default function SettingsPage() {
       .catch(() => {});
   };
 
+  const { summary } = securityActivity;
+
   return (
     <div>
       <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Settings &amp; Security</h1>
           <p className="page-subtitle">
-            Manage profile photo, 4-digit PIN vault, light/dark appearance, notification logs &amp; backups
+            Manage profile identity, 4-digit PIN vault, 60s inactivity auto-lock, login activity &amp; backups
           </p>
+        </div>
+        {pinEnabled && (
+          <button type="button" className="btn btn-primary" onClick={() => lockApp('manual')}>
+            <Lock size={15} />
+            <span>Lock Vault Now</span>
+          </button>
+        )}
+      </div>
+
+      {/* Top Full-Width Security KPI Strip */}
+      <div className="security-kpi-grid animate-in">
+        <div className="card" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">4-Digit Vault PIN</span>
+            <div className="kpi-icon-box" style={{ background: 'var(--credit-soft)', color: 'var(--credit)' }}>
+              <ShieldCheck size={18} />
+            </div>
+          </div>
+          <div className="kpi-value" style={{ color: pinEnabled ? 'var(--credit)' : 'var(--warning)' }}>
+            {pinEnabled ? 'Active' : 'Setup Needed'}
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            PIN-only unlock on return
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">Auto-Lock Timer</span>
+            <div className="kpi-icon-box" style={{ background: 'var(--cyan-soft)', color: 'var(--cyan)' }}>
+              <Clock size={18} />
+            </div>
+          </div>
+          <div className="kpi-value">{formatAutoLockLabel(autoLockSeconds)}</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            Locks automatically when idle
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">Login Activity</span>
+            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <Monitor size={18} />
+            </div>
+          </div>
+          <div className="kpi-value">{summary.totalLogins || 0} Sign-Ins</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            {summary.lastLoginAt ? `Last: ${formatDateTime(summary.lastLoginAt)}` : 'Current session active'}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="kpi-label">Failed Attempts</span>
+            <div
+              className="kpi-icon-box"
+              style={{
+                background: summary.failedLast24h > 0 ? 'var(--debit-soft)' : 'var(--surface-alt)',
+                color: summary.failedLast24h > 0 ? 'var(--debit)' : 'var(--text-muted)',
+              }}
+            >
+              <ShieldAlert size={18} />
+            </div>
+          </div>
+          <div
+            className="kpi-value"
+            style={{ color: summary.failedLast24h > 0 ? 'var(--debit)' : 'var(--text)' }}
+          >
+            {summary.failedTotal || 0} Total
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            {summary.failedLast24h || 0} in the last 24 hours
+          </div>
         </div>
       </div>
 
@@ -248,122 +383,347 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === 'profile' && (
-        <div className="card animate-in" style={{ maxWidth: 680 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 22, flexWrap: 'wrap' }}>
-            <AvatarBadge
-              name={fullName || user?.email || 'CC'}
-              photo={profilePhoto}
-              circle
-              size={84}
-            />
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <h3 style={{ margin: '0 0 4px' }}>{fullName || 'Your Profile'}</h3>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                Upload a square profile photo synced across Web &amp; Android
+        <div className="settings-grid-2 animate-in">
+          <div className="card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 22, flexWrap: 'wrap' }}>
+              <AvatarBadge
+                name={fullName || user?.email || 'CC'}
+                photo={profilePhoto}
+                circle
+                size={84}
+              />
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <h3 style={{ margin: '0 0 4px' }}>{fullName || 'Your Profile'}</h3>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+                  Upload a square profile photo synced across Web &amp; Android
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
+                    <Camera size={14} />
+                    <span>{profilePhoto ? 'Change Photo' : 'Upload Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhotoUpload}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                  {profilePhoto && (
+                    <button type="button" className="btn btn-sm btn-danger" onClick={handleRemovePhoto}>
+                      <Trash2 size={14} />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
-                  <Camera size={14} />
-                  <span>{profilePhoto ? 'Change Photo' : 'Upload Photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    style={{ display: 'none' }}
-                  />
-                </label>
-                {profilePhoto && (
-                  <button type="button" className="btn btn-sm btn-danger" onClick={handleRemovePhoto}>
-                    <Trash2 size={14} />
-                    <span>Remove</span>
-                  </button>
-                )}
+            </div>
+
+            <form onSubmit={handleSaveProfile}>
+              <div className="field">
+                <label>Email Address</label>
+                <input className="input" value={user?.email || ''} disabled />
+              </div>
+              <div className="field">
+                <label>Full Name</label>
+                <input
+                  className="input"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Phone Number (used for OTP recovery too)</label>
+                <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+              <button type="submit" className="btn btn-primary">
+                Save Profile Changes
+              </button>
+            </form>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div className="master-balance-card" style={{ padding: 24 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <span
+                  className="badge"
+                  style={{
+                    background: 'rgba(16, 185, 129, 0.16)',
+                    color: '#6ee7b7',
+                    border: '1px solid rgba(16, 185, 129, 0.28)',
+                  }}
+                >
+                  <ShieldCheck size={13} />
+                  <span>ACCOUNT PROTECTION</span>
+                </span>
+                <span className="mono" style={{ fontSize: '0.78rem', opacity: 0.8 }}>
+                  {currency} Vault
+                </span>
+              </div>
+
+              <div>
+                <h3 style={{ margin: '0 0 6px', fontSize: '1.25rem' }}>
+                  Zero-Friction Protected Ledger
+                </h3>
+                <p style={{ margin: 0, fontSize: '0.84rem', opacity: 0.78 }}>
+                  Your account uses rate-limited bcrypt password auth, 6-digit OTP recovery, 4-digit PIN lock, and automatic {formatAutoLockLabel(autoLockSeconds)} session protection.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{
+                    background: 'rgba(255,255,255,0.12)',
+                    borderColor: 'rgba(255,255,255,0.2)',
+                    color: '#fff',
+                  }}
+                  onClick={() => setActiveTab('security')}
+                >
+                  <Shield size={14} />
+                  <span>Inspect Security Activity</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3 style={{ margin: '0 0 10px' }}>How Auto-Lock Keeps Financial Data Safe</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {[
+                  ['1. Authenticate', 'New users verify with Email + Password and create their 4-digit PIN once. Returning users unlock straight with PIN.'],
+                  ['2. Work Inside Ledger', 'Browse balances, add transactions, and inspect analytics seamlessly.'],
+                  ['3. Idle Detection', `If inactive for ${formatAutoLockLabel(autoLockSeconds)}, CashCue tracks idle time in the background.`],
+                  ['4. Instant Vault Lock', 'Security PIN screen automatically overlays financial views until unlocked again.'],
+                ].map(([stepTitle, stepDesc]) => (
+                  <div key={stepTitle} className="activity-list-item">
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>{stepTitle}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{stepDesc}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
-
-          <form onSubmit={handleSaveProfile}>
-            <div className="field">
-              <label>Email Address</label>
-              <input className="input" value={user?.email || ''} disabled />
-            </div>
-            <div className="field">
-              <label>Full Name</label>
-              <input
-                className="input"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>Phone Number</label>
-              <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </div>
-            <button type="submit" className="btn btn-primary">
-              Save Profile Changes
-            </button>
-          </form>
         </div>
       )}
 
       {activeTab === 'security' && (
-        <div className="card animate-in" style={{ maxWidth: 640 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-              <div className="kpi-icon-box" style={{ background: 'var(--credit-soft)', color: 'var(--credit)' }}>
-                <Shield size={18} />
+        <div className="settings-grid-2 animate-in">
+          {/* Left column: PIN + Auto-Lock config */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div className="card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                  <div className="kpi-icon-box" style={{ background: 'var(--credit-soft)', color: 'var(--credit)' }}>
+                    <Shield size={18} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Security Vault (4-Digit PIN)</h3>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Brute-force protected (max 5 wrong attempts / 15 min)
+                    </div>
+                  </div>
+                </div>
+                <span className={`badge ${pinEnabled ? 'badge-credit' : 'badge-neutral'}`}>
+                  PIN: {pinEnabled ? 'Active (4-Digit)' : 'Off'}
+                </span>
               </div>
-              <div>
-                <h3 style={{ margin: 0 }}>Security Vault (4-Digit PIN)</h3>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Automatically locks Web &amp; Android right after sign-in when enabled
+
+              <form onSubmit={handleSavePin} style={{ marginBottom: 16 }}>
+                <div className="field">
+                  <label>Set or Change 4-Digit Security PIN</label>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      className="input mono"
+                      placeholder="Enter 4-digit PIN"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      required
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={pinInput.length !== 4}>
+                      <Lock size={15} />
+                      <span>{pinEnabled ? 'Update PIN' : 'Enable PIN'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {pinEnabled && (
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-sm" onClick={() => lockApp('manual')}>
+                    <Lock size={14} />
+                    <span>Lock Vault Now</span>
+                  </button>
+                  <button type="button" className="btn btn-sm btn-danger" onClick={handleDisablePin}>
+                    Disable PIN Lock
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 14 }}>
+                <div className="kpi-icon-box" style={{ background: 'var(--cyan-soft)', color: 'var(--cyan)' }}>
+                  <Clock size={18} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0 }}>Auto-Lock Inactivity Timeout</h3>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Automatically displays security lock after selected idle duration (default 60s)
+                  </div>
                 </div>
               </div>
-            </div>
-            <span className={`badge ${pinEnabled ? 'badge-credit' : 'badge-neutral'}`}>
-              PIN: {pinEnabled ? 'Active (4-Digit)' : 'Off'}
-            </span>
-          </div>
 
-          <form onSubmit={handleSavePin} style={{ marginBottom: 16 }}>
-            <div className="field">
-              <label>App PIN Lock (Strictly 4 digits)</label>
-              <div style={{ display: 'flex', gap: 10 }}>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  className="input mono"
-                  placeholder="Enter 4-digit PIN"
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  required
-                />
-                <button type="submit" className="btn btn-primary" disabled={pinInput.length !== 4}>
-                  <Lock size={15} />
-                  <span>{pinEnabled ? 'Update PIN' : 'Enable PIN'}</span>
-                </button>
+              <div className="auto-lock-pills">
+                {AUTO_LOCK_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`auto-lock-pill ${autoLockSeconds === opt.value ? 'active' : ''}`}
+                    onClick={() => handleUpdatePreferences({ autoLockSeconds: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  marginTop: 16,
+                  padding: 12,
+                  borderRadius: 12,
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--border)',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {autoLockSeconds > 0
+                  ? `Active: CashCue monitors mouse, keyboard & touch inactivity and locks automatically after ${autoLockSeconds} seconds.`
+                  : 'Disabled: App stays unlocked during your session until manually locked or closed.'}
               </div>
             </div>
-          </form>
+          </div>
 
-          {pinEnabled && (
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button type="button" className="btn btn-sm" onClick={lockApp}>
-                <Lock size={14} />
-                <span>Lock Vault Now</span>
-              </button>
-              <button type="button" className="btn btn-sm btn-danger" onClick={handleDisablePin}>
-                Disable PIN Lock
+          {/* Right column: Login Activity & Failed Attempts */}
+          <div className="card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
+                marginBottom: 16,
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>Security Activity Log</h3>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Real-time audit of sign-ins, PIN updates &amp; failed attempts
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={loadSecurityActivity}
+                disabled={loadingActivity}
+              >
+                <RefreshCw size={14} />
+                <span>Refresh</span>
               </button>
             </div>
-          )}
+
+            <div className="tabs" style={{ width: '100%', marginBottom: 16 }}>
+              <button
+                type="button"
+                className={`tab-btn ${activityTab === 'logins' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setActivityTab('logins')}
+              >
+                <CheckCircle2 size={14} />
+                <span>Login Activity ({securityActivity.loginActivity.length})</span>
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${activityTab === 'failed' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setActivityTab('failed')}
+              >
+                <AlertTriangle size={14} />
+                <span>Failed Attempts ({securityActivity.failedAttempts.length})</span>
+              </button>
+            </div>
+
+            {activityTab === 'logins' ? (
+              securityActivity.loginActivity.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem', padding: '18px 0' }}>
+                  No login activity recorded yet.
+                </div>
+              ) : (
+                <div className="cc-scroll" style={{ maxHeight: 420, paddingRight: 4, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {securityActivity.loginActivity.map((evt) => (
+                    <div key={evt.id} className="activity-list-item">
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>{evt.deviceLabel}</span>
+                          <span className="badge badge-credit" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                            {evt.eventType === 'password_reset'
+                              ? 'OTP RESET'
+                              : evt.eventType === 'pin_updated'
+                                ? 'PIN UPDATED'
+                                : 'SUCCESS'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                          {evt.reason} {evt.ipAddress ? `• IP ${evt.ipAddress}` : ''}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {formatDateTime(evt.createdAt)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : securityActivity.failedAttempts.length === 0 ? (
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem', padding: '18px 0' }}>
+                Clean slate! Zero failed login or PIN attempts recorded.
+              </div>
+            ) : (
+              <div className="cc-scroll" style={{ maxHeight: 420, paddingRight: 4, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {securityActivity.failedAttempts.map((evt) => (
+                  <div key={evt.id} className="activity-list-item">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.88rem' }}>{evt.deviceLabel}</span>
+                        <span className="badge badge-debit" style={{ fontSize: '0.68rem', padding: '2px 8px' }}>
+                          {evt.eventType === 'pin_failed' ? 'PIN FAILED' : 'LOGIN FAILED'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                        {evt.reason} {evt.ipAddress ? `• IP ${evt.ipAddress}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {formatDateTime(evt.createdAt)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === 'appearance' && (
-        <div className="card animate-in" style={{ maxWidth: 680 }}>
+        <div className="card animate-in">
           <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 18 }}>
             <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
               <Palette size={18} />
@@ -371,12 +731,12 @@ export default function SettingsPage() {
             <div>
               <h3 style={{ margin: 0 }}>Appearance &amp; Currency</h3>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Theme choice syncs automatically to your CashCue account
+                Theme choice syncs silently across Web &amp; Android
               </div>
             </div>
           </div>
 
-          <div className="field" style={{ marginBottom: 18 }}>
+          <div className="field" style={{ marginBottom: 18, maxWidth: 420 }}>
             <label>Display Currency</label>
             <select
               className="select"
@@ -390,13 +750,13 @@ export default function SettingsPage() {
             </select>
           </div>
 
-          <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+          <div className="grid-2" style={{ gap: 16 }}>
             <button
               type="button"
               className="theme-option-card"
               onClick={() => handleUpdatePreferences({ theme: 'light' })}
               style={{
-                padding: 16,
+                padding: 18,
                 borderRadius: 16,
                 border: theme === 'light' ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
                 background: theme === 'light' ? 'var(--primary-soft)' : 'var(--surface-alt)',
@@ -407,12 +767,12 @@ export default function SettingsPage() {
             >
               <div
                 style={{
-                  height: 68,
+                  height: 76,
                   borderRadius: 10,
                   background: '#eef2f7',
                   border: '1px solid #d6dfeb',
-                  padding: 8,
-                  marginBottom: 10,
+                  padding: 10,
+                  marginBottom: 12,
                 }}
               >
                 <div style={{ width: '55%', height: 8, borderRadius: 4, background: '#059669', marginBottom: 6 }} />
@@ -430,7 +790,7 @@ export default function SettingsPage() {
               className="theme-option-card"
               onClick={() => handleUpdatePreferences({ theme: 'dark' })}
               style={{
-                padding: 16,
+                padding: 18,
                 borderRadius: 16,
                 border: theme === 'dark' ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
                 background: theme === 'dark' ? 'var(--primary-soft)' : 'var(--surface-alt)',
@@ -441,12 +801,12 @@ export default function SettingsPage() {
             >
               <div
                 style={{
-                  height: 68,
+                  height: 76,
                   borderRadius: 10,
                   background: '#060910',
                   border: '1px solid rgba(148, 163, 184, 0.25)',
-                  padding: 8,
-                  marginBottom: 10,
+                  padding: 10,
+                  marginBottom: 12,
                 }}
               >
                 <div style={{ width: '55%', height: 8, borderRadius: 4, background: '#10b981', marginBottom: 6 }} />
@@ -556,7 +916,7 @@ export default function SettingsPage() {
       )}
 
       {activeTab === 'backup' && (
-        <div className="card animate-in" style={{ maxWidth: 640 }}>
+        <div className="card animate-in">
           <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 14 }}>
             <div className="kpi-icon-box" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
               <Download size={18} />

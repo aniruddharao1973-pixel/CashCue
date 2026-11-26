@@ -1729,3 +1729,110 @@ tbody tr.clickable:hover {
   padding: 13px 15px;
 }
 
+/* Security, OTP & Full-Page Settings Redesign */
+.otp-box-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+.otp-box {
+  height: 48px;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s var(--spring);
+}
+
+.otp-box:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+  box-shadow: 0 0 0 3.5px var(--primary-soft);
+  transform: translateY(-1px);
+}
+
+.cheeky-reset-card {
+  padding: 13px 15px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(16, 185, 129, 0.12));
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: fadeSlideUp 0.28s var(--spring) both;
+}
+
+.security-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.settings-grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.auto-lock-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auto-lock-pill {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s var(--spring);
+}
+
+.auto-lock-pill:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.auto-lock-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px var(--primary-glow);
+}
+
+.activity-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  transition: border-color 0.16s ease, transform 0.16s var(--spring);
+}
+
+.activity-list-item:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 980px) {
+  .settings-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+

@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
@@ -27,7 +28,9 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,9 +42,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cashcue.app.data.local.SessionManager
+import com.cashcue.app.data.model.AuthEventDto
 import com.cashcue.app.data.model.PinUpdateRequest
 import com.cashcue.app.data.model.PreferencesUpdateRequest
 import com.cashcue.app.data.model.ProfileUpdateRequest
+import com.cashcue.app.data.model.SecurityActivityResponse
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.components.PinKeypad
@@ -50,6 +55,7 @@ import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.CyanPulse
+import com.cashcue.app.ui.theme.DebitRedBright
 import com.cashcue.app.ui.theme.EmeraldPrimary
 import com.cashcue.app.ui.theme.HeroObsidianGradient
 import com.cashcue.app.ui.theme.WarningAmber
@@ -62,6 +68,7 @@ fun SettingsScreen(
     sessionManager: SessionManager,
     darkTheme: Boolean,
     onToggleTheme: (Boolean) -> Unit,
+    onAutoLockChanged: (Int) -> Unit = {},
     onLogout: () -> Unit,
     onShowToast: (String, ToastType) -> Unit = { _, _ -> }
 ) {
@@ -73,6 +80,7 @@ fun SettingsScreen(
     var phone by remember { mutableStateOf("") }
     var profilePhoto by remember { mutableStateOf(sessionManager.profilePhoto) }
     var pinEnabled by remember { mutableStateOf(sessionManager.pinEnabled) }
+    var autoLockSeconds by remember { mutableStateOf(sessionManager.autoLockSeconds) }
     var serverUrl by remember { mutableStateOf(sessionManager.baseUrl) }
     var notifPermissionGranted by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
@@ -80,6 +88,21 @@ fun SettingsScreen(
     var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
     var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
     var showPinSheet by remember { mutableStateOf(false) }
+    var securityActivity by remember { mutableStateOf(SecurityActivityResponse()) }
+    var activityTab by remember { mutableStateOf(0) } // 0 = Login Activity, 1 = Failed Attempts
+    var loadingActivity by remember { mutableStateOf(false) }
+
+    fun refreshSecurityActivity() {
+        loadingActivity = true
+        scope.launch {
+            try {
+                securityActivity = ApiClient.getService(sessionManager).getSecurityActivity()
+            } catch (_: Exception) {
+            } finally {
+                loadingActivity = false
+            }
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -117,7 +140,10 @@ fun SettingsScreen(
             }
             pinEnabled = s.pinEnabled
             sessionManager.pinEnabled = s.pinEnabled
+            autoLockSeconds = s.autoLockSeconds
+            sessionManager.autoLockSeconds = s.autoLockSeconds
         } catch (_: Exception) {}
+        refreshSecurityActivity()
     }
 
     Column(
@@ -374,6 +400,156 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.height(48.dp)
                     ) { Text("Disable") }
+                }
+            }
+
+            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Text(
+                "Auto-Lock Inactivity Timeout",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                "Automatically displays the PIN lock screen when idle",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(30 to "30s", 60 to "1m", 120 to "2m", 300 to "5m", 0 to "Off").forEach { (secs, label) ->
+                    val selected = autoLockSeconds == secs
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                autoLockSeconds = secs
+                                onAutoLockChanged(secs)
+                                onShowToast(
+                                    if (secs == 0) "Auto-Lock disabled" else "Auto-Lock set to $label",
+                                    ToastType.INFO
+                                )
+                                scope.launch {
+                                    try {
+                                        ApiClient.getService(sessionManager).updatePreferences(
+                                            PreferencesUpdateRequest(autoLockSeconds = secs)
+                                        )
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionCard(title = "Security Activity", icon = Icons.Filled.Lock) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "${securityActivity.summary.totalLogins} logins • ${securityActivity.summary.failedLast24h} failed (24h)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                IconButton(onClick = { refreshSecurityActivity() }, enabled = !loadingActivity) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh Security Activity")
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    0 to "Login Activity (${securityActivity.loginActivity.size})",
+                    1 to "Failed (${securityActivity.failedAttempts.size})"
+                ).forEach { (tabIdx, title) ->
+                    val active = activityTab == tabIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
+                            .clickable { activityTab = tabIdx }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            val eventsList: List<AuthEventDto> = if (activityTab == 0) {
+                securityActivity.loginActivity.take(8)
+            } else {
+                securityActivity.failedAttempts.take(8)
+            }
+
+            if (eventsList.isEmpty()) {
+                Text(
+                    text = if (activityTab == 0) "No login events yet." else "Zero failed login or PIN attempts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                eventsList.forEach { evt ->
+                    val isFailed = activityTab == 1
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = if (isFailed) DebitRedBright else CreditGreenBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "${evt.deviceLabel} • ${evt.reason}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${evt.ipAddress.ifBlank { "Local" }} • ${evt.createdAt.take(16).replace("T", " ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

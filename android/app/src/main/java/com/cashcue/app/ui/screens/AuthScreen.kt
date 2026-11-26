@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -25,15 +26,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.cashcue.app.data.local.SessionManager
+import com.cashcue.app.data.model.ForgotPasswordRequest
 import com.cashcue.app.data.model.LoginRequest
 import com.cashcue.app.data.model.RegisterRequest
+import com.cashcue.app.data.model.ResetPasswordRequest
 import com.cashcue.app.data.model.UserProfile
+import com.cashcue.app.data.model.VerifyOtpRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.theme.CyanPulse
 import com.cashcue.app.ui.theme.EmeraldPrimary
 import com.cashcue.app.ui.theme.HeroObsidianGradient
+import com.cashcue.app.ui.theme.WarningAmber
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,6 +57,8 @@ fun AuthScreen(
     var serverUrl by remember { mutableStateOf(sessionManager.baseUrl) }
     var showServerConfig by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var failedAttempts by remember { mutableStateOf(0) }
+    var showForgotDialog by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
 
     Column(
@@ -198,6 +205,37 @@ fun AuthScreen(
                     }
                 }
 
+                AnimatedVisibility(visible = !isRegister && failedAttempts >= 2) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = WarningAmber.copy(alpha = 0.14f)
+                        ),
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Psst… twice in a row! 😅 I think you forgot your password — let's rescue your vault with an OTP!",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Button(
+                                onClick = { showForgotDialog = true },
+                                shape = RoundedCornerShape(11.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reset Password with OTP", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 AnimatedVisibility(visible = isRegister) {
                     Column {
                         OutlinedTextField(
@@ -250,8 +288,19 @@ fun AuthScreen(
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
-                TextButton(onClick = { showServerConfig = !showServerConfig }) {
-                    Text(if (showServerConfig) "Hide Backend URL" else "Configure Backend API URL")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showServerConfig = !showServerConfig }) {
+                        Text(if (showServerConfig) "Hide Backend URL" else "Configure Backend URL")
+                    }
+                    if (!isRegister) {
+                        TextButton(onClick = { showForgotDialog = true }) {
+                            Text("Forgot password?", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
 
                 AnimatedVisibility(visible = showServerConfig) {
@@ -287,11 +336,15 @@ fun AuthScreen(
                                 sessionManager.token = res.token
                                 sessionManager.darkTheme = res.user.theme == "dark"
                                 sessionManager.pinEnabled = res.user.pinEnabled
+                                sessionManager.autoLockSeconds = res.user.autoLockSeconds
+                                sessionManager.userName = res.user.fullName
                                 sessionManager.profilePhoto = res.user.profilePhoto
+                                failedAttempts = 0
                                 onShowToast("Welcome back, ${res.user.fullName}!", ToastType.SUCCESS)
                                 onAuthenticated(res.user)
                             } catch (e: Exception) {
                                 error = e.message ?: "Authentication failed"
+                                if (!isRegister) failedAttempts += 1
                                 onShowToast(error!!, ToastType.ERROR)
                             } finally {
                                 loading = false
@@ -318,4 +371,188 @@ fun AuthScreen(
             }
         }
     }
+
+    if (showForgotDialog) {
+        ForgotPasswordDialog(
+            sessionManager = sessionManager,
+            serverUrl = serverUrl,
+            initialIdentifier = email,
+            onDismiss = { showForgotDialog = false },
+            onResetSuccess = { restoredEmail ->
+                email = restoredEmail
+                password = ""
+                failedAttempts = 0
+                error = null
+                showForgotDialog = false
+                onShowToast("Password updated! Sign in with your new password.", ToastType.SUCCESS)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ForgotPasswordDialog(
+    sessionManager: SessionManager,
+    serverUrl: String,
+    initialIdentifier: String,
+    onDismiss: () -> Unit,
+    onResetSuccess: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableStateOf(1) }
+    var identifier by remember { mutableStateOf(initialIdentifier) }
+    var otp by remember { mutableStateOf("") }
+    var demoOtp by remember { mutableStateOf<String?>(null) }
+    var maskedTarget by remember { mutableStateOf("") }
+    var resetToken by remember { mutableStateOf("") }
+    var resolvedEmail by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                when (step) {
+                    1 -> "Rescue Your Vault"
+                    2 -> "Enter 6-Digit OTP"
+                    else -> "Set New Password"
+                },
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (dialogError != null) {
+                    Text(
+                        text = dialogError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                when (step) {
+                    1 -> {
+                        Text(
+                            "Enter your registered email or phone number to receive a 6-digit recovery OTP.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = identifier,
+                            onValueChange = { identifier = it },
+                            label = { Text("Email or Phone") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    2 -> {
+                        Text(
+                            "Enter the 6-digit OTP for $maskedTarget",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (!demoOtp.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = EmeraldPrimary.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Verification OTP: $demoOtp",
+                                    color = EmeraldPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = otp,
+                            onValueChange = { val clean = it.filter(Char::isDigit).take(6); otp = clean },
+                            label = { Text("6-Digit OTP") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    else -> {
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text("New Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            label = { Text("Confirm Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && when (step) {
+                    1 -> identifier.isNotBlank()
+                    2 -> otp.length == 6
+                    else -> newPassword.length >= 6 && newPassword == confirmPassword
+                },
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        dialogError = null
+                        try {
+                            sessionManager.baseUrl = serverUrl
+                            ApiClient.reset()
+                            val api = ApiClient.getService(sessionManager)
+                            when (step) {
+                                1 -> {
+                                    val res = api.requestPasswordReset(ForgotPasswordRequest(identifier.trim()))
+                                    demoOtp = res.demoOtp
+                                    maskedTarget = res.maskedTarget.ifBlank { identifier.trim() }
+                                    step = 2
+                                }
+                                2 -> {
+                                    val res = api.verifyResetOtp(VerifyOtpRequest(identifier.trim(), otp.trim()))
+                                    resetToken = res.resetToken
+                                    resolvedEmail = res.email
+                                    step = 3
+                                }
+                                else -> {
+                                    api.resetPassword(ResetPasswordRequest(resetToken, newPassword, confirmPassword))
+                                    onResetSuccess(resolvedEmail.ifBlank { identifier.trim() })
+                                }
+                            }
+                        } catch (e: Exception) {
+                            dialogError = e.message ?: "Request failed"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    if (busy) "Please wait..."
+                    else when (step) {
+                        1 -> "Send OTP"
+                        2 -> "Verify OTP"
+                        else -> "Save Password"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

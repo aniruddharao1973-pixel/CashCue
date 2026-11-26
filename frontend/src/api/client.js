@@ -21,7 +21,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      const isAuthEndpoint = error.config?.url?.includes('/auth/login') || error.config?.url?.includes('/auth/register');
+      const url = error.config?.url || '';
+      const isAuthEndpoint =
+        url.includes('/auth/login') ||
+        url.includes('/auth/register') ||
+        url.includes('/auth/forgot-password');
       if (!isAuthEndpoint) {
         localStorage.removeItem('cashcue_token');
         if (window.location.pathname !== '/auth') {
@@ -37,6 +41,12 @@ export const authApi = {
   register: (payload) => api.post('/auth/register', payload).then((r) => r.data),
   login: (payload) => api.post('/auth/login', payload).then((r) => r.data),
   me: () => api.get('/auth/me').then((r) => r.data),
+  requestPasswordReset: (identifier) =>
+    api.post('/auth/forgot-password/request', { identifier }).then((r) => r.data),
+  verifyResetOtp: (identifier, otp) =>
+    api.post('/auth/forgot-password/verify', { identifier, otp }).then((r) => r.data),
+  resetPassword: (payload) =>
+    api.post('/auth/forgot-password/reset', payload).then((r) => r.data),
 };
 
 export const dashboardApi = {
@@ -98,6 +108,7 @@ export const settingsApi = {
   updatePreferences: (payload) => api.put('/settings/preferences', payload).then((r) => r.data),
   updatePin: (payload) => api.put('/settings/pin', payload).then((r) => r.data),
   verifyPin: (pin) => api.post('/settings/pin/verify', { pin }).then((r) => r.data),
+  securityActivity: () => api.get('/settings/security-activity').then((r) => r.data),
   backup: () => api.get('/settings/backup').then((r) => r.data),
   restore: (payload) => api.post('/settings/restore', payload).then((r) => r.data),
 };

@@ -37,7 +37,37 @@ data class UserProfile(
     val pinEnabled: Boolean = false,
     val biometricEnabled: Boolean = false,
     val notificationAccessEnabled: Boolean = false,
-    val profilePhoto: String = ""
+    val profilePhoto: String = "",
+    val autoLockSeconds: Int = 60
+)
+
+data class ForgotPasswordRequest(
+    val identifier: String
+)
+
+data class ForgotPasswordResponse(
+    val ok: Boolean = false,
+    val message: String = "",
+    val maskedTarget: String = "",
+    val demoOtp: String? = null,
+    val expiresInSeconds: Int = 600
+)
+
+data class VerifyOtpRequest(
+    val identifier: String,
+    val otp: String
+)
+
+data class VerifyOtpResponse(
+    val verified: Boolean = false,
+    val resetToken: String = "",
+    val email: String = ""
+)
+
+data class ResetPasswordRequest(
+    val resetToken: String,
+    val newPassword: String,
+    val confirmPassword: String
 )
 
 data class DashboardSummary(
@@ -231,7 +261,8 @@ data class PreferencesUpdateRequest(
     val currency: String? = null,
     val theme: String? = null,
     val biometricEnabled: Boolean? = null,
-    val notificationAccessEnabled: Boolean? = null
+    val notificationAccessEnabled: Boolean? = null,
+    val autoLockSeconds: Int? = null
 )
 
 data class PinUpdateRequest(
@@ -244,7 +275,32 @@ data class PinVerifyRequest(
 )
 
 data class PinVerifyResponse(
-    val valid: Boolean = false
+    val valid: Boolean = false,
+    val attemptsRemaining: Int? = null
+)
+
+data class AuthEventDto(
+    val id: Int = 0,
+    val eventType: String = "",
+    val email: String = "",
+    val ipAddress: String = "",
+    val deviceLabel: String = "",
+    val reason: String = "",
+    val createdAt: String = ""
+)
+
+data class SecuritySummaryDto(
+    val totalLogins: Int = 0,
+    val failedTotal: Int = 0,
+    val failedLast24h: Int = 0,
+    val lastLoginAt: String? = null,
+    val autoLockSeconds: Int = 60
+)
+
+data class SecurityActivityResponse(
+    val loginActivity: List<AuthEventDto> = emptyList(),
+    val failedAttempts: List<AuthEventDto> = emptyList(),
+    val summary: SecuritySummaryDto = SecuritySummaryDto()
 )
 
 data class MessageResponse(

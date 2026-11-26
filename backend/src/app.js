@@ -5,6 +5,7 @@ const morgan = require('morgan');
 require('dotenv').config();
 
 const { query } = require('./config/db');
+const { getCorsOrigin } = require('./config/env');
 const { errorHandler } = require('./middleware/errorHandler');
 const authRoutes = require('./routes/authRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
@@ -17,11 +18,12 @@ const settingsRoutes = require('./routes/settingsRoutes');
 const eventRoutes = require('./routes/eventRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: getCorsOrigin(),
     credentials: true,
   })
 );

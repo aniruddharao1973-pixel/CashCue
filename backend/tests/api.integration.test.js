@@ -462,3 +462,92 @@ test('Settings PIN lock, preferences, backup and restore work', async () => {
     .set('Authorization', `Bearer ${token}`);
   assert.equal(delCatRes.status, 200);
 });
+
+test('Security hardening: SVG avatar blocked, autoLock & audit logs work, OTP reset succeeds, PIN brute force blocked', async () => {
+  // 1. SVG data URI must be rejected on profilePhoto
+  const svgRes = await request(app)
+    .put('/api/settings/profile')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      fullName: 'Aniruddha Updated',
+      phone: '9876543210',
+      profilePhoto: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    });
+  assert.equal(svgRes.status, 400);
+
+  // 2. Update autoLockSeconds preference (default 60, allow 30/60/120/300/600/0)
+  const autoLockRes = await request(app)
+    .put('/api/settings/preferences')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ autoLockSeconds: 60 });
+  assert.equal(autoLockRes.status, 200);
+  assert.equal(autoLockRes.body.settings.autoLockSeconds, 60);
+
+  // 3. Forgot password 3-step OTP flow (request -> verify -> reset -> login)
+  const otpReqRes = await request(app)
+    .post('/api/auth/forgot-password/request')
+    .send({ identifier: testEmail });
+  assert.equal(otpReqRes.status, 200);
+  assert.equal(otpReqRes.body.ok, true);
+  assert.match(otpReqRes.body.demoOtp, /^\d{6}$/);
+
+  const otpVerifyRes = await request(app)
+    .post('/api/auth/forgot-password/verify')
+    .send({ identifier: testEmail, otp: otpReqRes.body.demoOtp });
+  assert.equal(otpVerifyRes.status, 200);
+  assert.equal(otpVerifyRes.body.verified, true);
+  assert.ok(otpVerifyRes.body.resetToken);
+
+  const resetRes = await request(app)
+    .post('/api/auth/forgot-password/reset')
+    .send({
+      resetToken: otpVerifyRes.body.resetToken,
+      newPassword: 'NewPassword456',
+      confirmPassword: 'NewPassword456',
+    });
+  assert.equal(resetRes.status, 200);
+  assert.equal(resetRes.body.ok, true);
+
+  const newLoginRes = await request(app)
+    .post('/api/auth/login')
+    .send({ email: testEmail, password: 'NewPassword456' });
+  assert.equal(newLoginRes.status, 200);
+  assert.ok(newLoginRes.body.token);
+
+  // Trigger 1 failed password login so failedAttempts records it
+  const wrongLoginRes = await request(app)
+    .post('/api/auth/login')
+    .send({ email: testEmail, password: 'WrongPassword000' });
+  assert.equal(wrongLoginRes.status, 401);
+
+  // 4. Security Activity endpoint lists loginActivity & failedAttempts
+  const activityRes = await request(app)
+    .get('/api/settings/security-activity')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(activityRes.status, 200);
+  assert.ok(activityRes.body.loginActivity.length >= 2);
+  assert.ok(activityRes.body.failedAttempts.length >= 2);
+  assert.equal(activityRes.body.summary.autoLockSeconds, 60);
+
+  // 5. Brute-force PIN lockout after 5 cumulative failed attempts returns HTTP 429
+  // (1 failed attempt already occurred in the settings test above -> 3 more allowed before 5th blocks)
+  for (let i = 0; i < 3; i++) {
+    const attempt = await request(app)
+      .post('/api/settings/pin/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pin: '9999' });
+    assert.equal(attempt.status, 200);
+    assert.equal(attempt.body.valid, false);
+  }
+  const lockedOutAttempt = await request(app)
+    .post('/api/settings/pin/verify')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ pin: '9999' });
+  assert.equal(lockedOutAttempt.status, 429);
+
+  const blockedCheck = await request(app)
+    .post('/api/settings/pin/verify')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ pin: '2468' });
+  assert.equal(blockedCheck.status, 429);
+});

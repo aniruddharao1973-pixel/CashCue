@@ -13,6 +13,7 @@ import {
 import { authApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import ForgotPasswordModal from '../components/ForgotPasswordModal';
 
 const LIVE_FEED_PREVIEW = [
   {
@@ -44,6 +45,8 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const { loginSuccess } = useAuth();
   const toast = useToast();
@@ -58,12 +61,16 @@ export default function AuthPage() {
         mode === 'register'
           ? await authApi.register({ fullName, email, password, phone })
           : await authApi.login({ email, password });
+      setFailedAttempts(0);
       loginSuccess(data);
       toast.success(`Welcome${data.user?.fullName ? `, ${data.user.fullName}` : ''}!`);
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const msg = err.response?.data?.error || 'Authentication failed';
       setError(msg);
+      if (mode === 'login') {
+        setFailedAttempts((n) => n + 1);
+      }
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -202,6 +209,7 @@ export default function AuthPage() {
               onClick={() => {
                 setMode('register');
                 setError('');
+                setFailedAttempts(0);
               }}
             >
               Create Account
@@ -209,6 +217,23 @@ export default function AuthPage() {
           </div>
 
           {error && <div className="alert alert-error">{error}</div>}
+
+          {mode === 'login' && failedAttempts >= 2 && (
+            <div className="cheeky-reset-card">
+              <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                Psst… twice in a row! 😅 I think you forgot your password — let&apos;s rescue your vault with a quick OTP!
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => setForgotOpen(true)}
+                >
+                  Reset Password with OTP →
+                </button>
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit}>
             {mode === 'register' && (
@@ -248,7 +273,26 @@ export default function AuthPage() {
             </div>
 
             <div className="field">
-              <label>Password</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label>Password</label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(true)}
+                    style={{
+                      border: 'none',
+                      background: 'none',
+                      color: 'var(--primary)',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      padding: 0,
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <div style={{ position: 'relative' }}>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -293,6 +337,18 @@ export default function AuthPage() {
           </form>
         </div>
       </section>
+
+      <ForgotPasswordModal
+        open={forgotOpen}
+        initialIdentifier={email}
+        onClose={() => setForgotOpen(false)}
+        onResetComplete={(resetEmail) => {
+          setEmail(resetEmail);
+          setPassword('');
+          setError('');
+          setFailedAttempts(0);
+        }}
+      />
     </div>
   );
 }

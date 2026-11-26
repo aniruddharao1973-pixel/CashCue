@@ -9,15 +9,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -27,6 +33,7 @@ import androidx.navigation.navArgument
 import com.cashcue.app.data.LiveSyncBus
 import com.cashcue.app.data.LiveSyncEvent
 import com.cashcue.app.data.local.SessionManager
+import com.cashcue.app.data.model.PinUpdateRequest
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.ui.components.CashCueFloatingNavBar
@@ -44,7 +51,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
     var darkTheme by remember { mutableStateOf(sessionManager.darkTheme) }
+    var loggedInState by remember { mutableStateOf(sessionManager.isLoggedIn()) }
+    var pinEnabledState by remember { mutableStateOf(sessionManager.pinEnabled) }
+    var autoLockSeconds by remember { mutableStateOf(sessionManager.autoLockSeconds) }
     var unlocked by remember { mutableStateOf(!sessionManager.pinEnabled) }
+    var lockReason by remember { mutableStateOf("startup") }
+    var lastInteractionMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var activeToast by remember { mutableStateOf<ToastMessage?>(null) }
 
     val navController = rememberNavController()
@@ -69,6 +81,57 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
         activeToast = ToastMessage(text = text, type = type)
     }
 
+    // Refresh account security flags (PIN status, auto-lock timeout, user name)
+    LaunchedEffect(loggedInState) {
+        if (loggedInState) {
+            try {
+                val me = ApiClient.getService(sessionManager).me().user
+                sessionManager.pinEnabled = me.pinEnabled
+                sessionManager.autoLockSeconds = me.autoLockSeconds
+                sessionManager.userName = me.fullName
+                pinEnabledState = me.pinEnabled
+                autoLockSeconds = me.autoLockSeconds
+                if (!me.pinEnabled) {
+                    unlocked = false
+                }
+            } catch (_: Exception) {
+                // Keep cached local security prefs offline
+            }
+        }
+    }
+
+    // Lock cleanly if app was backgrounded longer than autoLockSeconds
+    DisposableEffect(activity, loggedInState, pinEnabledState, autoLockSeconds) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (!loggedInState || !pinEnabledState || autoLockSeconds <= 0) return@LifecycleEventObserver
+            if (event == Lifecycle.Event.ON_RESUME && unlocked) {
+                val idleMs = System.currentTimeMillis() - lastInteractionMs
+                if (idleMs >= autoLockSeconds * 1000L) {
+                    lockReason = "inactivity"
+                    unlocked = false
+                }
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+
+    // Inactivity 1-second monitor (default 60 seconds)
+    LaunchedEffect(loggedInState, pinEnabledState, unlocked, autoLockSeconds, currentRoute) {
+        if (!loggedInState || !pinEnabledState || !unlocked || autoLockSeconds <= 0) return@LaunchedEffect
+        if (currentRoute == "splash" || currentRoute == "auth") return@LaunchedEffect
+        lastInteractionMs = System.currentTimeMillis()
+        while (true) {
+            delay(1000)
+            val elapsed = System.currentTimeMillis() - lastInteractionMs
+            if (elapsed >= autoLockSeconds * 1000L) {
+                lockReason = "inactivity"
+                unlocked = false
+                break
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         LiveSyncBus.events.collect { evt ->
             if (evt.showBanner && evt.amount != null) {
@@ -82,8 +145,8 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
         }
     }
 
-    LaunchedEffect(sessionManager.isLoggedIn(), unlocked, currentRoute) {
-        if (!sessionManager.isLoggedIn() || !unlocked || currentRoute == "splash" || currentRoute == "auth") {
+    LaunchedEffect(loggedInState, pinEnabledState, unlocked, currentRoute) {
+        if (!loggedInState || !pinEnabledState || !unlocked || currentRoute == "splash" || currentRoute == "auth") {
             return@LaunchedEffect
         }
         var lastVersion: String? = null
@@ -114,27 +177,70 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
         }
     }
 
+    val needsPinSetup = loggedInState && !pinEnabledState
+    val showVaultGate = loggedInState && currentRoute != "splash" && currentRoute != "auth" && (needsPinSetup || !unlocked)
+
     CashCueTheme(darkTheme = darkTheme) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            Box(Modifier.fillMaxSize()) {
-                if (sessionManager.isLoggedIn() && !unlocked && currentRoute != "splash" && currentRoute != "auth") {
-                    LockGateScreen(
-                        sessionManager = sessionManager,
-                        onUnlocked = {
-                            unlocked = true
-                            showToast("CashCue unlocked", ToastType.SUCCESS)
-                        },
-                        onSignOut = {
-                            sessionManager.clearAuth()
-                            unlocked = true
-                            navController.navigate("auth") {
-                                popUpTo(0) { inclusive = true }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(loggedInState, unlocked) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                lastInteractionMs = System.currentTimeMillis()
                             }
                         }
-                    )
+                    }
+            ) {
+                if (showVaultGate) {
+                    if (needsPinSetup) {
+                        PinSetupScreen(
+                            sessionManager = sessionManager,
+                            onPinConfigured = {
+                                pinEnabledState = true
+                                sessionManager.pinEnabled = true
+                                lastInteractionMs = System.currentTimeMillis()
+                                lockReason = "startup"
+                                unlocked = true
+                                showToast("4-Digit PIN configured! Use it to unlock next time.", ToastType.SUCCESS)
+                            },
+                            onSignOut = {
+                                sessionManager.clearAuth()
+                                loggedInState = false
+                                pinEnabledState = false
+                                unlocked = true
+                                navController.navigate("auth") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        )
+                    } else {
+                        LockGateScreen(
+                            sessionManager = sessionManager,
+                            lockReason = lockReason,
+                            autoLockSeconds = autoLockSeconds,
+                            onUnlocked = {
+                                lastInteractionMs = System.currentTimeMillis()
+                                lockReason = "startup"
+                                unlocked = true
+                                showToast("CashCue unlocked", ToastType.SUCCESS)
+                            },
+                            onSignOut = {
+                                sessionManager.clearAuth()
+                                loggedInState = false
+                                pinEnabledState = false
+                                unlocked = true
+                                navController.navigate("auth") {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        )
+                    }
                 } else {
                     NavHost(
                         navController = navController,
@@ -155,13 +261,20 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                             AuthScreen(
                                 sessionManager = sessionManager,
                                 onAuthenticated = { user ->
+                                    loggedInState = true
                                     darkTheme = user.theme == "dark"
+                                    pinEnabledState = user.pinEnabled
+                                    autoLockSeconds = user.autoLockSeconds
                                     sessionManager.pinEnabled = user.pinEnabled
+                                    sessionManager.autoLockSeconds = user.autoLockSeconds
+                                    sessionManager.userName = user.fullName
                                     if (user.profilePhoto.isNotBlank()) {
                                         sessionManager.profilePhoto = user.profilePhoto
                                     }
-                                    // Immediately trigger 4-digit security PIN gate after login if PIN is enabled
-                                    unlocked = !user.pinEnabled
+                                    lastInteractionMs = System.currentTimeMillis()
+                                    lockReason = "startup"
+                                    // Prompt 4-digit PIN gate (returning user) or 4-digit PIN creation (new user)
+                                    unlocked = false
                                     navController.navigate("dashboard") {
                                         popUpTo("auth") { inclusive = true }
                                     }
@@ -237,8 +350,15 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                                     darkTheme = isDark
                                     sessionManager.darkTheme = isDark
                                 },
+                                onAutoLockChanged = { secs ->
+                                    autoLockSeconds = secs
+                                    sessionManager.autoLockSeconds = secs
+                                    lastInteractionMs = System.currentTimeMillis()
+                                },
                                 onLogout = {
                                     sessionManager.clearAuth()
+                                    loggedInState = false
+                                    pinEnabledState = false
                                     showToast("Signed out", ToastType.INFO)
                                     navController.navigate("auth") {
                                         popUpTo(0) { inclusive = true }
@@ -273,8 +393,140 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
 }
 
 @Composable
+private fun PinSetupScreen(
+    sessionManager: SessionManager,
+    onPinConfigured: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var firstPin by remember { mutableStateOf<String?>(null) }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    fun handleFourDigits(candidate: String) {
+        if (candidate.length != 4 || saving) return
+        val first = firstPin
+        if (first == null) {
+            firstPin = candidate
+            pin = ""
+            error = null
+            return
+        }
+        if (candidate != first) {
+            error = "PINs did not match. Please enter 4 digits again."
+            firstPin = null
+            pin = ""
+            return
+        }
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                ApiClient.getService(sessionManager).updatePin(PinUpdateRequest(enabled = true, pin = candidate))
+                onPinConfigured()
+            } catch (e: Exception) {
+                error = e.message ?: "Could not save Security PIN"
+                pin = ""
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(HeroObsidianGradient),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Key, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(34.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = if (firstPin == null) "Create 4-Digit Vault PIN" else "Confirm 4-Digit PIN",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (firstPin == null) {
+                    "Set this once — next time you only need this PIN to unlock CashCue."
+                } else {
+                    "Re-enter the same 4 digits to finish setup"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            PinKeypad(
+                pinLength = pin.length,
+                maxDigits = 4,
+                onDigit = { d ->
+                    error = null
+                    if (pin.length < 4 && !saving) {
+                        val next = pin + d
+                        pin = next
+                        if (next.length == 4) {
+                            handleFourDigits(next)
+                        }
+                    }
+                },
+                onBackspace = { if (pin.isNotEmpty()) pin = pin.dropLast(1) },
+                onClear = {
+                    error = null
+                    pin = ""
+                },
+                onSubmit = { handleFourDigits(pin) }
+            )
+
+            if (saving) {
+                Spacer(Modifier.height(14.dp))
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            }
+
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = onSignOut) {
+                Text("Cancel & Sign Out", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun LockGateScreen(
     sessionManager: SessionManager,
+    lockReason: String,
+    autoLockSeconds: Int,
     onUnlocked: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -282,6 +534,8 @@ private fun LockGateScreen(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
+
+    val firstName = sessionManager.userName.split(" ").firstOrNull().orEmpty().ifBlank { "Tracker" }
 
     fun submitPin(candidate: String = pin) {
         if (candidate.length != 4 || verifying) return
@@ -293,7 +547,8 @@ private fun LockGateScreen(
                 if (res.valid) {
                     onUnlocked()
                 } else {
-                    error = "Incorrect 4-digit PIN. Try again."
+                    val left = res.attemptsRemaining?.let { " ($it attempts left)" } ?: ""
+                    error = "Incorrect 4-digit PIN.$left"
                     pin = ""
                 }
             } catch (e: Exception) {
@@ -329,12 +584,21 @@ private fun LockGateScreen(
                 Icon(Icons.Filled.Shield, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(34.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Text("CashCue Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+            Text(
+                text = if (lockReason == "inactivity") "Session Auto-Locked" else "Welcome back, $firstName",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Enter your 4-digit PIN to continue",
+                text = if (lockReason == "inactivity") {
+                    "Auto-locked after ${autoLockSeconds}s of inactivity. Enter 4-digit PIN."
+                } else {
+                    "Enter your 4-digit PIN to unlock CashCue"
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
 
             Spacer(Modifier.height(18.dp))
@@ -379,7 +643,7 @@ private fun LockGateScreen(
 
             Spacer(Modifier.height(20.dp))
             TextButton(onClick = onSignOut) {
-                Text("Sign Out", fontWeight = FontWeight.SemiBold)
+                Text("Switch Account / Use Email & Password", fontWeight = FontWeight.SemiBold)
             }
         }
     }

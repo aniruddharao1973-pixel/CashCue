@@ -11,11 +11,13 @@ CREATE TABLE IF NOT EXISTS users (
   biometric_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   notification_access_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   profile_photo TEXT NOT NULL DEFAULT '',
+  auto_lock_seconds INTEGER NOT NULL DEFAULT 60,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_lock_seconds INTEGER NOT NULL DEFAULT 60;
 
 CREATE TABLE IF NOT EXISTS bank_accounts (
   id SERIAL PRIMARY KEY,
@@ -91,3 +93,37 @@ CREATE TABLE IF NOT EXISTS notification_logs (
 
 CREATE INDEX IF NOT EXISTS idx_notification_logs_user
   ON notification_logs(user_id, received_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_events (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  email VARCHAR(255) DEFAULT '',
+  event_type VARCHAR(32) NOT NULL CHECK (
+    event_type IN ('login_success', 'login_failed', 'pin_failed', 'password_reset', 'pin_updated')
+  ),
+  ip_address VARCHAR(64) DEFAULT '',
+  user_agent TEXT DEFAULT '',
+  device_label VARCHAR(120) DEFAULT '',
+  reason TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_events_user_date
+  ON auth_events(user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_auth_events_email_date
+  ON auth_events(email, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS password_reset_otps (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  identifier VARCHAR(255) NOT NULL,
+  otp_hash VARCHAR(64) NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_reset_otps_user
+  ON password_reset_otps(user_id, created_at DESC);

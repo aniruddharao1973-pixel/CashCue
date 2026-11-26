@@ -1,6 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { query } = require('../config/db');
+const { getJwtSecret } = require('../config/env');
 const { authMiddleware } = require('../middleware/auth');
 const { subscribeUserEvents } = require('../services/realtimeBus');
 
@@ -25,10 +26,7 @@ router.get('/stream', (req, res) => {
 
   let decoded;
   try {
-    decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'cashcue_dev_fallback_secret'
-    );
+    decoded = jwt.verify(token, getJwtSecret());
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }

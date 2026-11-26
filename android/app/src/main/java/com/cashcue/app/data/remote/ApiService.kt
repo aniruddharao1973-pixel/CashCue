@@ -13,6 +13,15 @@ interface ApiService {
     @POST("auth/register")
     suspend fun register(@Body body: RegisterRequest): AuthResponse
 
+    @POST("auth/forgot-password/request")
+    suspend fun requestPasswordReset(@Body body: ForgotPasswordRequest): ForgotPasswordResponse
+
+    @POST("auth/forgot-password/verify")
+    suspend fun verifyResetOtp(@Body body: VerifyOtpRequest): VerifyOtpResponse
+
+    @POST("auth/forgot-password/reset")
+    suspend fun resetPassword(@Body body: ResetPasswordRequest): MessageResponse
+
     @GET("auth/me")
     suspend fun me(): MeResponse
 
@@ -112,6 +121,9 @@ interface ApiService {
 
     @POST("settings/pin/verify")
     suspend fun verifyPin(@Body body: PinVerifyRequest): PinVerifyResponse
+
+    @GET("settings/security-activity")
+    suspend fun getSecurityActivity(): SecurityActivityResponse
 
     @GET("settings/backup")
     suspend fun exportBackup(): JsonObject

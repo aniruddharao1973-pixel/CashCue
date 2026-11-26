@@ -1,6 +1,12 @@
 const bcrypt = require('bcryptjs');
 const { pool, query } = require('../config/db');
+const { getBcryptRounds } = require('../config/env');
+const { pinFailureTracker } = require('../middleware/rateLimiter');
+const { getSecurityActivity, recordAuthEvent } = require('../services/securityAudit');
 const { serializeUser } = require('./authController');
+
+const ALLOWED_AUTO_LOCK_SECONDS = new Set([0, 30, 60, 120, 300, 600]);
+const SAFE_DATA_IMAGE_REGEX = /^data:image\/(jpeg|jpg|png|webp);base64,/i;
 
 async function getSettings(req, res, next) {
   try {
@@ -28,8 +34,10 @@ async function updateProfile(req, res, next) {
     if (hasPhoto) {
       const rawPhoto = String(req.body.profilePhoto || '').trim();
       if (rawPhoto !== '') {
-        if (!rawPhoto.startsWith('data:image/')) {
-          return res.status(400).json({ error: 'Profile photo must be a valid data:image URL' });
+        if (!SAFE_DATA_IMAGE_REGEX.test(rawPhoto)) {
+          return res
+            .status(400)
+            .json({ error: 'Profile photo must be a base64 JPEG, PNG, or WEBP image' });
         }
         if (rawPhoto.length > 500000) {
           return res.status(400).json({ error: 'Profile photo exceeds 500KB limit' });
@@ -84,16 +92,28 @@ async function updatePreferences(req, res, next) {
         ? Boolean(req.body.notificationAccessEnabled)
         : existing.notification_access_enabled;
 
+    let autoLockSeconds = Number(existing.auto_lock_seconds ?? 60);
+    if (req.body.autoLockSeconds !== undefined) {
+      const candidate = Number(req.body.autoLockSeconds);
+      if (!ALLOWED_AUTO_LOCK_SECONDS.has(candidate)) {
+        return res.status(400).json({
+          error: 'autoLockSeconds must be one of 0, 30, 60, 120, 300, or 600',
+        });
+      }
+      autoLockSeconds = candidate;
+    }
+
     const { rows } = await query(
       `UPDATE users
        SET currency = $1,
            theme = $2,
            biometric_enabled = $3,
            notification_access_enabled = $4,
+           auto_lock_seconds = $5,
            updated_at = NOW()
-       WHERE id = $5
+       WHERE id = $6
        RETURNING *`,
-      [currency, theme, biometricEnabled, notificationAccessEnabled, req.user.id]
+      [currency, theme, biometricEnabled, notificationAccessEnabled, autoLockSeconds, req.user.id]
     );
 
     return res.json({ settings: serializeUser(rows[0]) });
@@ -111,7 +131,7 @@ async function updatePin(req, res, next) {
       if (!/^\d{4}$/.test(pin)) {
         return res.status(400).json({ error: 'PIN must be exactly 4 digits' });
       }
-      const pinHash = await bcrypt.hash(pin, 10);
+      const pinHash = await bcrypt.hash(pin, getBcryptRounds());
       const { rows } = await query(
         `UPDATE users
          SET pin_enabled = TRUE, pin_hash = $1, updated_at = NOW()
@@ -119,6 +139,14 @@ async function updatePin(req, res, next) {
          RETURNING *`,
         [pinHash, req.user.id]
       );
+      pinFailureTracker.clear(req.user.id);
+      await recordAuthEvent({
+        userId: req.user.id,
+        email: req.user.email,
+        eventType: 'pin_updated',
+        req,
+        reason: '4-Digit PIN configured',
+      });
       return res.json({ settings: serializeUser(rows[0]) });
     }
 
@@ -129,6 +157,14 @@ async function updatePin(req, res, next) {
        RETURNING *`,
       [req.user.id]
     );
+    pinFailureTracker.clear(req.user.id);
+    await recordAuthEvent({
+      userId: req.user.id,
+      email: req.user.email,
+      eventType: 'pin_updated',
+      req,
+      reason: '4-Digit PIN disabled',
+    });
     return res.json({ settings: serializeUser(rows[0]) });
   } catch (err) {
     return next(err);
@@ -137,6 +173,17 @@ async function updatePin(req, res, next) {
 
 async function verifyPin(req, res, next) {
   try {
+    const gate = pinFailureTracker.check(req.user.id);
+    if (gate.blocked) {
+      res.setHeader('Retry-After', String(gate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many incorrect PIN attempts. Try again in ${Math.ceil(
+          gate.retryAfterSeconds / 60
+        )} minute(s).`,
+        retryAfterSeconds: gate.retryAfterSeconds,
+      });
+    }
+
     const pin = String(req.body.pin || '').trim();
     const { rows } = await query('SELECT pin_enabled, pin_hash FROM users WHERE id = $1', [
       req.user.id,
@@ -149,7 +196,40 @@ async function verifyPin(req, res, next) {
       return res.json({ valid: true });
     }
     const valid = await bcrypt.compare(pin, pinHash);
-    return res.json({ valid });
+    if (!valid) {
+      const failure = pinFailureTracker.recordFailure(req.user.id);
+      await recordAuthEvent({
+        userId: req.user.id,
+        email: req.user.email,
+        eventType: 'pin_failed',
+        req,
+        reason: 'Incorrect 4-digit PIN',
+      });
+      if (failure.blocked) {
+        res.setHeader('Retry-After', String(failure.retryAfterSeconds));
+        return res.status(429).json({
+          error: `Too many incorrect PIN attempts. Try again in ${Math.ceil(
+            failure.retryAfterSeconds / 60
+          )} minute(s).`,
+          valid: false,
+          attemptsRemaining: 0,
+          retryAfterSeconds: failure.retryAfterSeconds,
+        });
+      }
+      return res.json({ valid: false, attemptsRemaining: failure.remaining });
+    }
+
+    pinFailureTracker.clear(req.user.id);
+    return res.json({ valid: true });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getSecurityActivityHandler(req, res, next) {
+  try {
+    const activity = await getSecurityActivity(req.user.id);
+    return res.json(activity);
   } catch (err) {
     return next(err);
   }
@@ -368,6 +448,7 @@ module.exports = {
   updatePreferences,
   updatePin,
   verifyPin,
+  getSecurityActivityHandler,
   exportBackup,
   restoreBackup,
 };

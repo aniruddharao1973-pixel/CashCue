@@ -5,6 +5,7 @@ const {
   updatePreferences,
   updatePin,
   verifyPin,
+  getSecurityActivityHandler,
   exportBackup,
   restoreBackup,
 } = require('../controllers/settingsController');
@@ -18,6 +19,7 @@ router.put('/profile', updateProfile);
 router.put('/preferences', updatePreferences);
 router.put('/pin', updatePin);
 router.post('/pin/verify', verifyPin);
+router.get('/security-activity', getSecurityActivityHandler);
 router.get('/backup', exportBackup);
 router.post('/restore', restoreBackup);
 
