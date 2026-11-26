@@ -185,7 +185,7 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/reports')}>
+          <button type="button" className="btn btn-action-pill" onClick={() => navigate('/reports')}>
             <span>Inspect Insights</span>
             <ChevronRight size={14} />
           </button>
@@ -330,13 +330,14 @@ export default function DashboardPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div className="card animate-in stagger-1" style={{ padding: 18 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Landmark size={16} style={{ color: 'var(--primary)' }} />
                     <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>Linked Bank Wallets</span>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={() => navigate('/banks')}>
+                  <button type="button" className="btn btn-action-pill" onClick={() => navigate('/banks')}>
                     <span>Manage ({banks.length})</span>
+                    <ChevronRight size={14} />
                   </button>
                 </div>
 
@@ -422,14 +423,14 @@ export default function DashboardPage() {
             </div>
 
             <div className="card animate-in stagger-3">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+                <div style={{ minWidth: 0 }}>
                   <h3 style={{ margin: 0 }}>Top Spending Buckets</h3>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                     Auto-classified merchants &amp; leaks
                   </div>
                 </div>
-                <button type="button" className="btn btn-sm" onClick={() => navigate('/categories')}>
+                <button type="button" className="btn btn-action-pill" onClick={() => navigate('/categories')}>
                   <span>All</span>
                   <ChevronRight size={14} />
                 </button>
@@ -469,14 +470,14 @@ export default function DashboardPage() {
           </div>
 
           <div className="card animate-in stagger-4">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+              <div style={{ minWidth: 0 }}>
                 <h3 style={{ margin: 0 }}>Live Activity Feed</h3>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                   Auto-updates instantaneously when bank or UPI payments hit
                 </div>
               </div>
-              <button type="button" className="btn btn-sm" onClick={() => navigate('/transactions')}>
+              <button type="button" className="btn btn-action-pill" onClick={() => navigate('/transactions')}>
                 <span>Open Full Ledger</span>
                 <ChevronRight size={14} />
               </button>

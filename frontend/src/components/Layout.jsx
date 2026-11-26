@@ -87,7 +87,6 @@ export default function Layout() {
   const handleToggleTheme = async () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     toggleTheme();
-    toast.info(`Switched to ${nextTheme} theme`);
     try {
       const res = await settingsApi.updatePreferences({ theme: nextTheme });
       if (res.settings) updateUserState(res.settings);
@@ -152,11 +151,23 @@ export default function Layout() {
 
             <button
               type="button"
-              className="cc-icon-btn"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              className="cc-theme-toggle"
+              data-dark={theme === 'dark'}
               onClick={handleToggleTheme}
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              <span className="cc-theme-track-icons" aria-hidden="true">
+                <Sun size={12} />
+                <Moon size={12} />
+              </span>
+              <span className="cc-theme-thumb">
+                <span className="cc-theme-thumb-icon">
+                  {theme === 'dark' ? <Moon size={14} strokeWidth={2.3} /> : <Sun size={14} strokeWidth={2.3} />}
+                </span>
+              </span>
             </button>
 
             {user?.pinEnabled && (

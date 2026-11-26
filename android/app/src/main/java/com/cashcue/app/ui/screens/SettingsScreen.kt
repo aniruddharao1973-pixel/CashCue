@@ -387,7 +387,6 @@ fun SettingsScreen(
                     selected = !darkTheme,
                     onClick = {
                         onToggleTheme(false)
-                        onShowToast("Switched to light theme", ToastType.INFO)
                         scope.launch {
                             try {
                                 ApiClient.getService(sessionManager).updatePreferences(PreferencesUpdateRequest(theme = "light"))
@@ -402,7 +401,6 @@ fun SettingsScreen(
                     selected = darkTheme,
                     onClick = {
                         onToggleTheme(true)
-                        onShowToast("Switched to dark theme", ToastType.INFO)
                         scope.launch {
                             try {
                                 ApiClient.getService(sessionManager).updatePreferences(PreferencesUpdateRequest(theme = "dark"))

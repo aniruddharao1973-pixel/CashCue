@@ -1,5 +1,8 @@
 package com.cashcue.app.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -107,8 +110,38 @@ fun CashCueTheme(
     darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val target = if (darkTheme) DarkColors else LightColors
+
+    @Composable
+    fun animColor(value: Color): Color = animateColorAsState(
+        targetValue = value,
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+        label = "themeColor"
+    ).value
+
+    val animatedScheme = target.copy(
+        primary = animColor(target.primary),
+        onPrimary = animColor(target.onPrimary),
+        primaryContainer = animColor(target.primaryContainer),
+        onPrimaryContainer = animColor(target.onPrimaryContainer),
+        secondary = animColor(target.secondary),
+        onSecondary = animColor(target.onSecondary),
+        secondaryContainer = animColor(target.secondaryContainer),
+        onSecondaryContainer = animColor(target.onSecondaryContainer),
+        background = animColor(target.background),
+        surface = animColor(target.surface),
+        surfaceVariant = animColor(target.surfaceVariant),
+        onBackground = animColor(target.onBackground),
+        onSurface = animColor(target.onSurface),
+        onSurfaceVariant = animColor(target.onSurfaceVariant),
+        outlineVariant = animColor(target.outlineVariant),
+        error = animColor(target.error),
+        errorContainer = animColor(target.errorContainer),
+        onErrorContainer = animColor(target.onErrorContainer)
+    )
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = animatedScheme,
         content = content
     )
 }

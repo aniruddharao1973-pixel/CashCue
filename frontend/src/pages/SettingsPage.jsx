@@ -143,13 +143,16 @@ export default function SettingsPage() {
   };
 
   const handleUpdatePreferences = async (patch) => {
+    const isThemeOnly = Boolean(patch.theme) && Object.keys(patch).length === 1;
+    if (patch.theme) setTheme(patch.theme);
     try {
       const res = await settingsApi.updatePreferences(patch);
       updateUserState(res.settings);
-      if (patch.theme) setTheme(patch.theme);
-      toast.success('Preferences saved');
+      if (!isThemeOnly) toast.success('Preferences saved');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to save preferences');
+      if (!isThemeOnly) {
+        toast.error(err.response?.data?.error || 'Failed to save preferences');
+      }
     }
   };
 
@@ -390,6 +393,7 @@ export default function SettingsPage() {
           <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <button
               type="button"
+              className="theme-option-card"
               onClick={() => handleUpdatePreferences({ theme: 'light' })}
               style={{
                 padding: 16,
@@ -423,6 +427,7 @@ export default function SettingsPage() {
 
             <button
               type="button"
+              className="theme-option-card"
               onClick={() => handleUpdatePreferences({ theme: 'dark' })}
               style={{
                 padding: 16,
