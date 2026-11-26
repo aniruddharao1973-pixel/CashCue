@@ -8,59 +8,55 @@ class BankNotificationParserTest {
     @Test
     fun parsesHdfcDebitNotification() {
         val result = BankNotificationParser.parse(
-            "HDFC Bank",
-            "Amt Sent Rs.450.00 From HDFC Bank A/C *1234 To SWIGGY Ref 432198765432"
+            title = "HDFC Bank",
+            body = "Amt Sent Rs.450.00 From HDFC Bank A/C *1234 To SWIGGY on 26-11-26 Ref 432198765432"
         )
         assertTrue(result.isValidTransaction)
-        assertEquals("debit", result.type)
-        assertEquals(450.0, result.amount ?: 0.0, 0.01)
-        assertEquals("HDFC Bank", result.bankName)
-        assertEquals("XXXX1234", result.accountNumberMasked)
-        assertEquals("432198765432", result.upiReference)
+        assertEquals("debit", result.data?.type)
+        assertEquals(450.0, result.data?.amount ?: 0.0, 0.01)
+        assertEquals("HDFC Bank", result.data?.bankName)
+        assertEquals("XXXX1234", result.data?.accountNumberMasked)
+        assertEquals("432198765432", result.data?.upiReference)
     }
 
     @Test
     fun parsesSbiCreditNotification() {
         val result = BankNotificationParser.parse(
-            "SBI Alert",
-            "Your A/c X5678 is credited by INR 25,000.50 from ACME Ref No UTR9988776655"
+            title = "SBI Alert",
+            body = "Your A/c X5678 is credited by INR 25,000.50 from ACME CORP Ref No UTR9988776655"
         )
         assertTrue(result.isValidTransaction)
-        assertEquals("credit", result.type)
-        assertEquals(25000.50, result.amount ?: 0.0, 0.01)
-        assertEquals("State Bank of India", result.bankName)
+        assertEquals("credit", result.data?.type)
+        assertEquals(25000.50, result.data?.amount ?: 0.0, 0.01)
+        assertEquals("State Bank of India", result.data?.bankName)
+        assertEquals("XXXX5678", result.data?.accountNumberMasked)
     }
 
     @Test
-    fun ignoresOtpNotification() {
-        val result = BankNotificationParser.parse(
-            "HDFC Bank",
-            "123456 is your OTP for Rs.1500 transaction on Card XX1234."
+    fun ignoresOtpAndPromotionsAndFailedAlerts() {
+        assertFalse(
+            BankNotificationParser.parse(
+                "HDFC Bank",
+                "123456 is your OTP for Rs.1500 transaction"
+            ).isValidTransaction
         )
-        assertFalse(result.isValidTransaction)
-    }
-
-    @Test
-    fun ignoresPromotionalAndFailedNotifications() {
-        val promo = BankNotificationParser.parse(
-            "ICICI Bank",
-            "Exclusive Deal! Spend Rs.2000 and get flat 10% off cashback up to Rs.200."
+        assertFalse(
+            BankNotificationParser.parse(
+                "ICICI Offers",
+                "Exclusive deal! Get flat 10% off and cashback up to Rs.500"
+            ).isValidTransaction
         )
-        assertFalse(promo.isValidTransaction)
-
-        val failed = BankNotificationParser.parse(
-            "Axis Bank",
-            "Your UPI payment of Rs.500.00 has failed due to insufficient balance."
+        assertFalse(
+            BankNotificationParser.parse(
+                "SBI Alert",
+                "Your UPI transaction of Rs.900.00 has failed due to insufficient balance"
+            ).isValidTransaction
         )
-        assertFalse(failed.isValidTransaction)
-    }
-
-    @Test
-    fun ignoresUpiCollectRequest() {
-        val req = BankNotificationParser.parse(
-            "PhonePe",
-            "Rahul has requested Rs.900.00 on UPI. Approve request to pay."
+        assertFalse(
+            BankNotificationParser.parse(
+                "PhonePe",
+                "Rahul has requested Rs.500.00 on UPI"
+            ).isValidTransaction
         )
-        assertFalse(req.isValidTransaction)
     }
 }

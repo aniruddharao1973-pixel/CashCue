@@ -1,4 +1,4 @@
-name: CashCue CI - Backend & Frontend
+name: CashCue Backend & Frontend CI
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
           POSTGRES_DB: payment_tracker
         ports:
           - 5432:5432
@@ -35,36 +35,27 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: backend/package.json
+          cache-dependency-path: backend/package-lock.json
 
       - name: Install backend dependencies
         working-directory: backend
-        run: npm install
+        run: npm ci
 
-      - name: Initialize database schema
+      - name: Initialize schema and run backend tests
         working-directory: backend
         env:
           PGHOST: localhost
           PGPORT: 5432
           PGUSER: postgres
-          PGPASSWORD: postgres
+          PGPASSWORD: postgres_ci_password
           PGDATABASE: payment_tracker
-          JWT_SECRET: ci_test_secret_key
-        run: npm run db:init
-
-      - name: Run backend tests
-        working-directory: backend
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: payment_tracker
-          JWT_SECRET: ci_test_secret_key
-        run: npm test
+          JWT_SECRET: ci_test_jwt_secret_cashcue
+        run: |
+          npm run db:init
+          npm test
 
   frontend-build:
-    name: React Frontend Build
+    name: Frontend React Build
     runs-on: ubuntu-latest
 
     steps:
@@ -76,13 +67,13 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: frontend/package.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
 
-      - name: Build frontend production bundle
+      - name: Build production bundle
         working-directory: frontend
         run: npm run build
 

@@ -16,6 +16,7 @@ import com.cashcue.app.data.model.UserProfile
 import com.cashcue.app.data.remote.ApiClient
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     sessionManager: SessionManager,

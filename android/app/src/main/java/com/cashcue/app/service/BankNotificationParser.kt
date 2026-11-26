@@ -13,7 +13,14 @@ data class NotificationParseResult(
     val isValidTransaction: Boolean,
     val reason: String,
     val data: ParsedBankTransaction? = null
-)
+) {
+    val type: String? get() = data?.type
+    val amount: Double? get() = data?.amount
+    val bankName: String? get() = data?.bankName
+    val accountNumberMasked: String? get() = data?.accountNumberMasked
+    val upiReference: String? get() = data?.upiReference
+    val counterparty: String? get() = data?.counterparty
+}
 
 object BankNotificationParser {
     private val ignoreRules = listOf(

@@ -3,6 +3,7 @@ package com.cashcue.app.data.remote
 import com.cashcue.app.data.model.*
 import com.google.gson.JsonObject
 import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.http.*
 
 interface ApiService {
@@ -16,7 +17,7 @@ interface ApiService {
     suspend fun me(): MeResponse
 
     @GET("dashboard/summary")
-    suspend fun getDashboardSummary(): DashboardSummary
+    suspend fun getDashboard(): DashboardSummary
 
     @POST("notifications/ingest")
     suspend fun ingestNotification(@Body body: NotificationIngestRequest): NotificationIngestResponse
@@ -25,9 +26,9 @@ interface ApiService {
     suspend fun listTransactions(
         @Query("type") type: String? = null,
         @Query("search") search: String? = null,
+        @Query("bankAccountId") bankAccountId: Int? = null,
         @Query("startDate") startDate: String? = null,
         @Query("endDate") endDate: String? = null,
-        @Query("bankAccountId") bankAccountId: Int? = null,
         @Query("limit") limit: Int = 100
     ): TransactionListResponse
 
@@ -35,34 +36,43 @@ interface ApiService {
     suspend fun getTransaction(@Path("id") id: Int): TransactionDetailResponse
 
     @POST("transactions")
-    suspend fun createTransaction(@Body body: TransactionRequest): TransactionDetailResponse
+    suspend fun createTransaction(@Body body: CreateTransactionRequest): TransactionDetailResponse
 
     @PUT("transactions/{id}")
-    suspend fun updateTransaction(@Path("id") id: Int, @Body body: TransactionRequest): TransactionDetailResponse
+    suspend fun updateTransaction(
+        @Path("id") id: Int,
+        @Body body: UpdateTransactionRequest
+    ): TransactionDetailResponse
 
     @DELETE("transactions/{id}")
     suspend fun deleteTransaction(@Path("id") id: Int): MessageResponse
-
-    @GET("banks")
-    suspend fun listBanks(): BankListResponse
-
-    @POST("banks")
-    suspend fun createBank(@Body body: BankRequest): BankSingleResponse
-
-    @PATCH("banks/{id}/tracking")
-    suspend fun toggleBankTracking(@Path("id") id: Int, @Body body: TrackingToggleRequest): BankSingleResponse
-
-    @DELETE("banks/{id}")
-    suspend fun deleteBank(@Path("id") id: Int): MessageResponse
 
     @GET("categories")
     suspend fun listCategories(): CategoryListResponse
 
     @POST("categories")
-    suspend fun createCategory(@Body body: CategoryRequest): CategorySingleResponse
+    suspend fun createCategory(@Body body: CreateCategoryRequest): JsonObject
 
     @DELETE("categories/{id}")
     suspend fun deleteCategory(@Path("id") id: Int): MessageResponse
+
+    @GET("banks")
+    suspend fun listBanks(): BankListResponse
+
+    @POST("banks")
+    suspend fun createBank(@Body body: CreateBankRequest): BankDetailResponse
+
+    @PATCH("banks/{id}/tracking")
+    suspend fun toggleBankTracking(
+        @Path("id") id: Int,
+        @Body body: TrackingToggleRequest
+    ): BankDetailResponse
+
+    @GET("banks/{id}/transactions")
+    suspend fun getBankTransactions(@Path("id") id: Int): BankTransactionsResponse
+
+    @DELETE("banks/{id}")
+    suspend fun deleteBank(@Path("id") id: Int): MessageResponse
 
     @GET("reports/daily")
     suspend fun getDailyReport(@Query("month") month: String? = null): DailyReportResponse
@@ -74,7 +84,7 @@ interface ApiService {
     suspend fun getCategoryReport(@Query("type") type: String = "debit"): CategoryReportResponse
 
     @GET("reports/export/csv")
-    suspend fun exportCsv(): ResponseBody
+    suspend fun exportCsv(): Response<ResponseBody>
 
     @GET("settings")
     suspend fun getSettings(): SettingsResponse

@@ -7,7 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavType
@@ -25,170 +25,154 @@ import com.cashcue.app.ui.theme.CashCueTheme
 import kotlinx.coroutines.launch
 
 @Composable
-fun CashCueApp(activity: FragmentActivity) {
-    val sessionManager = remember { SessionManager(activity.applicationContext) }
-    var darkTheme by remember { mutableStateOf(sessionManager.isDarkTheme) }
-    var isLocked by remember { mutableStateOf(false) }
+fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
+    var darkTheme by remember { mutableStateOf(sessionManager.darkTheme) }
+    var unlocked by remember { mutableStateOf(!sessionManager.pinEnabled && !sessionManager.biometricEnabled) }
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+
+    val showBottomBar = currentRoute in listOf(
+        "dashboard",
+        "banks",
+        "reports",
+        "settings"
+    ) || currentRoute?.startsWith("transactions") == true
 
     CashCueTheme(darkTheme = darkTheme) {
-        val navController = rememberNavController()
-        val navBackStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = navBackStackEntry?.destination?.route
-
-        val bottomRoutes = setOf("dashboard", "transactions", "banks", "reports", "settings")
-        val showBottomBar = currentRoute?.substringBefore("?") in bottomRoutes && !isLocked
+        if (sessionManager.isLoggedIn() && !unlocked && currentRoute != "splash" && currentRoute != "auth") {
+            LockGateScreen(
+                activity = activity,
+                sessionManager = sessionManager,
+                onUnlocked = { unlocked = true }
+            )
+            return@CashCueTheme
+        }
 
         Scaffold(
             bottomBar = {
                 if (showBottomBar) {
                     NavigationBar {
-                        val items = listOf(
-                            Triple("dashboard", "Home", Icons.Default.Home),
-                            Triple("transactions", "Txns", Icons.Default.List),
-                            Triple("banks", "Banks", Icons.Default.AccountBalance),
-                            Triple("reports", "Reports", Icons.Default.BarChart),
-                            Triple("settings", "Settings", Icons.Default.Settings)
+                        NavigationBarItem(
+                            selected = currentRoute == "dashboard",
+                            onClick = { navController.navigate("dashboard") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.Home, contentDescription = "Dashboard") },
+                            label = { Text("Home") }
                         )
-                        items.forEach { (route, label, icon) ->
-                            val selected = currentRoute?.substringBefore("?") == route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(route) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label) }
-                            )
-                        }
+                        NavigationBarItem(
+                            selected = currentRoute?.startsWith("transactions") == true,
+                            onClick = { navController.navigate("transactions") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.List, contentDescription = "Transactions") },
+                            label = { Text("Txns") }
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == "banks",
+                            onClick = { navController.navigate("banks") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.AccountBalance, contentDescription = "Banks") },
+                            label = { Text("Banks") }
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == "reports",
+                            onClick = { navController.navigate("reports") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.BarChart, contentDescription = "Reports") },
+                            label = { Text("Reports") }
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == "settings",
+                            onClick = { navController.navigate("settings") { launchSingleTop = true } },
+                            icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
+                            label = { Text("Settings") }
+                        )
                     }
                 }
             }
         ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding)) {
-                if (isLocked) {
-                    AppLockOverlay(
-                        activity = activity,
-                        sessionManager = sessionManager,
-                        onUnlocked = { isLocked = false },
-                        onLogout = {
-                            sessionManager.clearSession()
-                            isLocked = false
-                            navController.navigate("auth") {
-                                popUpTo(0) { inclusive = true }
+            Box(Modifier.padding(innerPadding)) {
+                NavHost(navController = navController, startDestination = "splash") {
+                    composable("splash") {
+                        SplashScreen(onFinished = {
+                            val target = if (sessionManager.isLoggedIn()) "dashboard" else "auth"
+                            navController.navigate(target) {
+                                popUpTo("splash") { inclusive = true }
                             }
-                        }
-                    )
-                } else {
-                    NavHost(navController = navController, startDestination = "splash") {
-                        composable("splash") {
-                            SplashScreen(
-                                sessionManager = sessionManager,
-                                onNavigate = { route, requireLock ->
-                                    isLocked = requireLock
-                                    navController.navigate(route) {
-                                        popUpTo("splash") { inclusive = true }
-                                    }
+                        })
+                    }
+                    composable("auth") {
+                        AuthScreen(
+                            sessionManager = sessionManager,
+                            onAuthenticated = { user ->
+                                darkTheme = user.theme == "dark"
+                                unlocked = true
+                                navController.navigate("dashboard") {
+                                    popUpTo("auth") { inclusive = true }
                                 }
-                            )
-                        }
-                        composable("auth") {
-                            AuthScreen(
-                                sessionManager = sessionManager,
-                                onAuthenticated = { themeFromServer ->
-                                    darkTheme = themeFromServer == "dark"
-                                    sessionManager.isDarkTheme = darkTheme
-                                    navController.navigate("dashboard") {
-                                        popUpTo("auth") { inclusive = true }
-                                    }
+                            }
+                        )
+                    }
+                    composable("dashboard") {
+                        DashboardScreen(
+                            sessionManager = sessionManager,
+                            onOpenTransaction = { id -> navController.navigate("transaction/$id") },
+                            onOpenCategories = { navController.navigate("categories") }
+                        )
+                    }
+                    composable(
+                        route = "transactions?bankId={bankId}",
+                        arguments = listOf(navArgument("bankId") {
+                            type = NavType.IntType
+                            defaultValue = -1
+                        })
+                    ) { entry ->
+                        val bId = entry.arguments?.getInt("bankId") ?: -1
+                        TransactionsScreen(
+                            sessionManager = sessionManager,
+                            initialBankId = if (bId > 0) bId else null,
+                            onOpenDetail = { id -> navController.navigate("transaction/$id") }
+                        )
+                    }
+                    composable(
+                        route = "transaction/{id}",
+                        arguments = listOf(navArgument("id") { type = NavType.IntType })
+                    ) { entry ->
+                        val id = entry.arguments?.getInt("id") ?: 0
+                        TransactionDetailScreen(
+                            sessionManager = sessionManager,
+                            transactionId = id,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("banks") {
+                        BankAccountsScreen(
+                            sessionManager = sessionManager,
+                            onViewBankTransactions = { bankId ->
+                                navController.navigate("transactions?bankId=$bankId")
+                            }
+                        )
+                    }
+                    composable("categories") {
+                        CategoriesScreen(
+                            sessionManager = sessionManager,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                    composable("reports") {
+                        ReportsScreen(sessionManager = sessionManager)
+                    }
+                    composable("settings") {
+                        SettingsScreen(
+                            sessionManager = sessionManager,
+                            darkTheme = darkTheme,
+                            onToggleTheme = { isDark ->
+                                darkTheme = isDark
+                                sessionManager.darkTheme = isDark
+                            },
+                            onLogout = {
+                                sessionManager.clearAuth()
+                                navController.navigate("auth") {
+                                    popUpTo(0) { inclusive = true }
                                 }
-                            )
-                        }
-                        composable("dashboard") {
-                            DashboardScreen(
-                                sessionManager = sessionManager,
-                                onOpenTransaction = { txId ->
-                                    navController.navigate("transaction_detail/$txId")
-                                },
-                                onOpenCategories = {
-                                    navController.navigate("categories")
-                                },
-                                onOpenTransactions = {
-                                    navController.navigate("transactions")
-                                }
-                            )
-                        }
-                        composable(
-                            route = "transactions?bankId={bankId}",
-                            arguments = listOf(
-                                navArgument("bankId") {
-                                    type = NavType.IntType
-                                    defaultValue = -1
-                                }
-                            )
-                        ) { entry ->
-                            val bankIdArg = entry.arguments?.getInt("bankId") ?: -1
-                            TransactionsScreen(
-                                sessionManager = sessionManager,
-                                initialBankId = if (bankIdArg > 0) bankIdArg else null,
-                                onOpenTransaction = { txId ->
-                                    navController.navigate("transaction_detail/$txId")
-                                }
-                            )
-                        }
-                        composable(
-                            route = "transaction_detail/{txId}",
-                            arguments = listOf(navArgument("txId") { type = NavType.IntType })
-                        ) { entry ->
-                            val txId = entry.arguments?.getInt("txId") ?: 0
-                            TransactionDetailScreen(
-                                sessionManager = sessionManager,
-                                transactionId = txId,
-                                onBack = { navController.popBackStack() }
-                            )
-                        }
-                        composable("banks") {
-                            BankAccountsScreen(
-                                sessionManager = sessionManager,
-                                onViewBankTransactions = { bankId ->
-                                    navController.navigate("transactions?bankId=$bankId")
-                                }
-                            )
-                        }
-                        composable("categories") {
-                            CategoriesScreen(
-                                sessionManager = sessionManager,
-                                onBack = { navController.popBackStack() }
-                            )
-                        }
-                        composable("reports") {
-                            ReportsScreen(
-                                activity = activity,
-                                sessionManager = sessionManager
-                            )
-                        }
-                        composable("settings") {
-                            SettingsScreen(
-                                activity = activity,
-                                sessionManager = sessionManager,
-                                darkTheme = darkTheme,
-                                onThemeChanged = { isDark ->
-                                    darkTheme = isDark
-                                    sessionManager.isDarkTheme = isDark
-                                },
-                                onOpenCategories = { navController.navigate("categories") },
-                                onLockNow = {
-                                    if (sessionManager.pinEnabled) isLocked = true
-                                },
-                                onLogout = {
-                                    sessionManager.clearSession()
-                                    navController.navigate("auth") {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -197,105 +181,68 @@ fun CashCueApp(activity: FragmentActivity) {
 }
 
 @Composable
-private fun AppLockOverlay(
+private fun LockGateScreen(
     activity: FragmentActivity,
     sessionManager: SessionManager,
-    onUnlocked: () -> Unit,
-    onLogout: () -> Unit
+    onUnlocked: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        if (sessionManager.biometricEnabled && BiometricHelper.canAuthenticate(activity)) {
+        if (sessionManager.biometricEnabled && BiometricHelper.isBiometricAvailable(activity)) {
             BiometricHelper.authenticate(
                 activity = activity,
                 onSuccess = onUnlocked,
-                onError = { /* Fallback to PIN */ }
+                onError = { msg -> error = msg }
             )
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = Icons.Default.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("CashCue Locked", style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            "Enter your App PIN or use biometrics to unlock",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
-            label = { Text("App PIN") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        error?.let {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(it, color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = {
-                scope.launch {
-                    loading = true
-                    error = null
-                    try {
-                        val res = ApiClient.create(sessionManager).verifyPin(PinVerifyRequest(pin))
-                        if (res.valid) onUnlocked() else error = "Incorrect PIN"
-                    } catch (e: Exception) {
-                        error = e.message ?: "Verification failed"
-                    } finally {
-                        loading = false
-                    }
-                }
-            },
-            enabled = !loading && pin.length >= 4,
-            modifier = Modifier.fillMaxWidth()
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(if (loading) "Verifying..." else "Unlock")
-        }
-
-        if (sessionManager.biometricEnabled && BiometricHelper.canAuthenticate(activity)) {
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(48.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("CashCue Locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            if (error != null) {
+                Text(error!!, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (sessionManager.pinEnabled) {
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Enter App PIN") },
+                    singleLine = true
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    scope.launch {
+                        try {
+                            val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(pin))
+                            if (res.valid) onUnlocked() else error = "Incorrect PIN"
+                        } catch (e: Exception) {
+                            error = e.message ?: "Verification failed"
+                        }
+                    }
+                }) { Text("Unlock with PIN") }
+            }
+            if (sessionManager.biometricEnabled) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = {
                     BiometricHelper.authenticate(
                         activity = activity,
                         onSuccess = onUnlocked,
-                        onError = { msg -> error = msg }
+                        onError = { error = it }
                     )
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Fingerprint, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Use Biometric")
+                }) { Text("Use Biometric") }
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        TextButton(onClick = onLogout) {
-            Text("Sign Out")
         }
     }
 }

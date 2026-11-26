@@ -18,6 +18,8 @@ import com.cashcue.app.data.model.CategoryDto
 import com.cashcue.app.data.model.CreateTransactionRequest
 import com.cashcue.app.data.model.TransactionDto
 import com.cashcue.app.data.remote.ApiClient
+import com.cashcue.app.ui.formatInr
+import com.cashcue.app.ui.shortDate
 import com.cashcue.app.ui.theme.CreditGreen
 import com.cashcue.app.ui.theme.DebitRed
 import kotlinx.coroutines.launch
@@ -166,6 +168,7 @@ fun TransactionsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddTransactionDialog(
     banks: List<BankAccountDto>,

@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.CategoryDto
-import com.cashcue.app.data.model.CategoryRequest
+import com.cashcue.app.data.model.CreateCategoryRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.ui.formatInr
 import kotlinx.coroutines.launch
@@ -29,17 +29,14 @@ fun CategoriesScreen(
     val scope = rememberCoroutineScope()
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
             loading = true
-            error = null
             try {
-                categories = ApiClient.create(sessionManager).listCategories().categories
-            } catch (e: Exception) {
-                error = e.message ?: "Failed to load categories"
+                categories = ApiClient.getService(sessionManager).listCategories().categories
+            } catch (_: Exception) {
             } finally {
                 loading = false
             }
@@ -51,17 +48,17 @@ fun CategoriesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Categories") },
+                title = { Text("Categories", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddDialog = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Add Custom Category")
+            FloatingActionButton(onClick = { showAdd = true }) {
+                Icon(Icons.Filled.Add, contentDescription = "Add Category")
             }
         }
     ) { padding ->
@@ -69,90 +66,82 @@ fun CategoriesScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            return@Scaffold
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-            items(categories) { cat ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(cat.name, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${if (cat.isDefault) "Default" else "Custom"} • ${cat.transactionCount} txns • ${formatInr(cat.totalAmount)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (!cat.isDefault) {
-                            IconButton(onClick = {
-                                scope.launch {
-                                    try {
-                                        ApiClient.create(sessionManager).deleteCategory(cat.id)
-                                        load()
-                                    } catch (e: Exception) {
-                                        error = e.message
-                                    }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(categories) { cat ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(cat.name, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${cat.transactionCount} txns • ${formatInr(cat.totalAmount)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (cat.keywords.isNotEmpty()) {
+                                    Text(
+                                        "Keywords: ${cat.keywords.take(5).joinToString(", ")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Category")
+                            }
+                            if (!cat.isDefault) {
+                                IconButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            ApiClient.getService(sessionManager).deleteCategory(cat.id)
+                                            load()
+                                        } catch (_: Exception) {}
+                                    }
+                                }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                                }
                             }
                         }
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.height(72.dp)) }
         }
     }
 
-    if (showAddDialog) {
+    if (showAdd) {
         var name by remember { mutableStateOf("") }
         var keywords by remember { mutableStateOf("") }
 
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("Add Custom Category") },
+            onDismissRequest = { showAdd = false },
+            title = { Text("New Custom Category") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Category Name") })
-                    OutlinedTextField(
-                        value = keywords,
-                        onValueChange = { keywords = it },
-                        label = { Text("Keywords (comma-separated)") }
-                    )
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Category Name") }, singleLine = true)
+                    OutlinedTextField(value = keywords, onValueChange = { keywords = it }, label = { Text("Keywords (comma separated)") })
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                ApiClient.create(sessionManager).createCategory(
-                                    CategoryRequest(name = name.trim(), keywords = keywords)
-                                )
-                                showAddDialog = false
-                                load()
-                            } catch (e: Exception) {
-                                error = e.message
-                            }
-                        }
-                    },
-                    enabled = name.isNotBlank()
-                ) { Text("Save") }
+                Button(onClick = {
+                    if (name.isBlank()) return@Button
+                    scope.launch {
+                        try {
+                            ApiClient.getService(sessionManager).createCategory(
+                                CreateCategoryRequest(name = name.trim(), keywords = keywords)
+                            )
+                            showAdd = false
+                            load()
+                        } catch (_: Exception) {}
+                    }
+                }) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showAdd = false }) { Text("Cancel") }
             }
         )
     }

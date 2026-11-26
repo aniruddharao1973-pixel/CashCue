@@ -7,17 +7,19 @@ class SessionManager(context: Context) {
 
     var token: String?
         get() = prefs.getString("jwt_token", null)
-        set(value) = prefs.edit().putString("jwt_token", value).apply()
-
-    var baseUrl: String
-        get() = prefs.getString("api_base_url", "http://10.0.2.2:5000/api/") ?: "http://10.0.2.2:5000/api/"
         set(value) {
-            val trimmed = value.trim()
-            val normalized = if (trimmed.endsWith("/")) trimmed else "$trimmed/"
-            prefs.edit().putString("api_base_url", normalized).apply()
+            if (value == null) prefs.edit().remove("jwt_token").apply()
+            else prefs.edit().putString("jwt_token", value).apply()
         }
 
-    var isDarkTheme: Boolean
+    var baseUrl: String
+        get() = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        set(value) {
+            val trimmed = value.trim().let { if (it.endsWith("/")) it else "$it/" }
+            prefs.edit().putString("base_url", trimmed).apply()
+        }
+
+    var darkTheme: Boolean
         get() = prefs.getBoolean("dark_theme", false)
         set(value) = prefs.edit().putBoolean("dark_theme", value).apply()
 
@@ -29,7 +31,13 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("biometric_enabled", false)
         set(value) = prefs.edit().putBoolean("biometric_enabled", value).apply()
 
-    fun clearSession() {
+    fun isLoggedIn(): Boolean = !token.isNullOrBlank()
+
+    fun clearAuth() {
         prefs.edit().remove("jwt_token").remove("pin_enabled").remove("biometric_enabled").apply()
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "http://10.0.2.2:5000/api/"
     }
 }

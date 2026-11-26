@@ -8,30 +8,53 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
-    fun create(sessionManager: SessionManager): ApiService {
-        val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
+    @Volatile
+    private var currentBaseUrl: String? = null
+
+    @Volatile
+    private var cachedService: ApiService? = null
+
+    fun getService(sessionManager: SessionManager): ApiService {
+        val targetUrl = sessionManager.baseUrl
+        val existing = cachedService
+        if (existing != null && currentBaseUrl == targetUrl) {
+            return existing
         }
 
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val token = sessionManager.token
-                val reqBuilder = chain.request().newBuilder()
-                if (!token.isNullOrBlank()) {
-                    reqBuilder.addHeader("Authorization", "Bearer $token")
-                }
-                chain.proceed(reqBuilder.build())
+        synchronized(this) {
+            val logger = HttpLoggingInterceptor().apply {
+                level = HttpLoggingInterceptor.Level.BASIC
             }
-            .addInterceptor(logging)
-            .build()
 
-        return Retrofit.Builder()
-            .baseUrl(sessionManager.baseUrl)
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(ApiService::class.java)
+            val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val token = sessionManager.token
+                    val requestBuilder = chain.request().newBuilder()
+                    if (!token.isNullOrBlank()) {
+                        requestBuilder.addHeader("Authorization", "Bearer $token")
+                    }
+                    chain.proceed(requestBuilder.build())
+                }
+                .addInterceptor(logger)
+                .build()
+
+            val retrofit = Retrofit.Builder()
+                .baseUrl(targetUrl)
+                .client(client)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+
+            val service = retrofit.create(ApiService::class.java)
+            currentBaseUrl = targetUrl
+            cachedService = service
+            return service
+        }
+    }
+
+    fun reset() {
+        cachedService = null
+        currentBaseUrl = null
     }
 }

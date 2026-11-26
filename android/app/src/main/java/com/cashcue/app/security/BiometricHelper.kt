@@ -6,6 +6,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
 object BiometricHelper {
+    fun canAuthenticate(activity: FragmentActivity): Boolean = isBiometricAvailable(activity)
+
     fun isBiometricAvailable(activity: FragmentActivity): Boolean {
         val manager = BiometricManager.from(activity)
         val result = manager.canAuthenticate(
