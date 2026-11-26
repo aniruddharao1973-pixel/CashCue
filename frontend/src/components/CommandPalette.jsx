@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BarChart3,
-  BellRing,
   Landmark,
   LayoutDashboard,
   Lock,
@@ -35,7 +34,6 @@ export default function CommandPalette({
   onClose,
   onToggleTheme,
   onOpenAddTx,
-  onOpenSimulator,
 }) {
   const navigate = useNavigate();
   const { user, lockApp } = useAuth();
@@ -124,7 +122,7 @@ export default function CommandPalette({
           </button>
         </div>
 
-        <div style={{ maxHeight: 420, overflowY: 'auto', padding: 12 }}>
+        <div className="cc-scroll" style={{ maxHeight: 420, padding: 12 }}>
           {query.trim() && (
             <div style={{ marginBottom: 14 }}>
               <div className="kpi-label" style={{ fontSize: '0.68rem', padding: '4px 10px 8px' }}>
@@ -189,20 +187,6 @@ export default function CommandPalette({
                 <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>Record Manual Transaction</span>
               </div>
               <span className="badge badge-primary">Action</span>
-            </button>
-            <button
-              type="button"
-              className="cmd-item"
-              onClick={() => {
-                onClose();
-                onOpenSimulator();
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <BellRing size={16} style={{ color: 'var(--cyan)' }} />
-                <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>Simulate Bank Notification</span>
-              </div>
-              <span className="badge badge-cyan">Parser</span>
             </button>
             <button
               type="button"

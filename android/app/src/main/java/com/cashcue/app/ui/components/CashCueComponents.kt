@@ -1,5 +1,7 @@
 package com.cashcue.app.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -17,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +36,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
@@ -55,8 +57,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -613,30 +617,81 @@ fun PhysicalBankCard(
 }
 
 @Composable
+fun ProfileAvatar(
+    name: String,
+    photoBase64: String,
+    size: Dp = 42.dp,
+    onClick: (() -> Unit)? = null
+) {
+    val bitmap = remember(photoBase64) {
+        if (photoBase64.isBlank()) null
+        else try {
+            val encoded = photoBase64.substringAfter("base64,", photoBase64)
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val initials = when {
+        words.isEmpty() -> "CC"
+        words.size == 1 -> words[0].take(2).uppercase()
+        else -> "${words[0].first()}${words[1].first()}".uppercase()
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(EmeraldPrimary.copy(alpha = 0.16f))
+            .border(1.5.dp, EmeraldPrimary.copy(alpha = 0.45f), CircleShape)
+            .let { mod -> if (onClick != null) mod.clickable(onClick = onClick) else mod },
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = initials,
+                color = EmeraldPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}
+
+@Composable
 fun PinKeypad(
     pinLength: Int,
-    maxDigits: Int = 6,
-    showBiometric: Boolean = false,
+    maxDigits: Int = 4,
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
-    onSubmit: () -> Unit,
-    onBiometricClick: (() -> Unit)? = null
+    onClear: () -> Unit = {},
+    onSubmit: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(maxDigits) { idx ->
                 val filled = idx < pinLength
                 val scale by animateFloatAsState(
-                    targetValue = if (filled) 1.2f else 1f,
+                    targetValue = if (filled) 1.22f else 1f,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "pinDot"
                 )
                 Box(
                     modifier = Modifier
-                        .size((13 * scale).dp)
+                        .size((14 * scale).dp)
                         .clip(CircleShape)
                         .background(if (filled) MaterialTheme.colorScheme.primary else Color.Transparent)
                         .border(
@@ -674,24 +729,13 @@ fun PinKeypad(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                if (showBiometric && onBiometricClick != null) {
-                    KeypadCircleButton(onClick = onBiometricClick) {
-                        Icon(
-                            Icons.Filled.Fingerprint,
-                            contentDescription = "Biometric",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                } else {
-                    KeypadCircleButton(onClick = onBackspace) {
-                        Icon(
-                            Icons.Filled.Backspace,
-                            contentDescription = "Backspace",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                KeypadCircleButton(onClick = onClear) {
+                    Text(
+                        text = "CLR",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 KeypadCircleButton(onClick = { if (pinLength < maxDigits) onDigit("0") }) {
@@ -702,7 +746,7 @@ fun PinKeypad(
                     )
                 }
 
-                if (pinLength >= 4) {
+                if (pinLength == maxDigits) {
                     KeypadCircleButton(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,

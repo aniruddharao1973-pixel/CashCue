@@ -42,6 +42,7 @@ import com.cashcue.app.ui.components.CashflowBarCanvas
 import com.cashcue.app.ui.components.ChartBarPoint
 import com.cashcue.app.ui.components.DashboardSkeleton
 import com.cashcue.app.ui.components.EmptyStateCard
+import com.cashcue.app.ui.components.ProfileAvatar
 import com.cashcue.app.ui.components.TransactionFeedRow
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.theme.CreditGreenBright
@@ -71,6 +72,8 @@ fun DashboardScreen(
     var notifEnabled by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
     }
+    var userName by remember { mutableStateOf("CashCue") }
+    var userPhoto by remember { mutableStateOf(sessionManager.profilePhoto) }
 
     fun load() {
         notifEnabled = BankNotificationListenerService.isNotificationServiceEnabled(context)
@@ -79,7 +82,16 @@ fun DashboardScreen(
             error = null
             try {
                 BankNotificationListenerService.flushPending(context)
-                summary = ApiClient.getService(sessionManager).getDashboard()
+                val api = ApiClient.getService(sessionManager)
+                summary = api.getDashboard()
+                try {
+                    val me = api.me().user
+                    userName = me.fullName.ifBlank { "CashCue" }
+                    if (me.profilePhoto.isNotBlank()) {
+                        userPhoto = me.profilePhoto
+                        sessionManager.profilePhoto = me.profilePhoto
+                    }
+                } catch (_: Exception) {}
             } catch (e: Exception) {
                 error = e.message ?: "Failed to load dashboard"
             } finally {
@@ -145,7 +157,10 @@ fun DashboardScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surface,
@@ -166,6 +181,12 @@ fun DashboardScreen(
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh", modifier = Modifier.size(19.dp))
                     }
                 }
+                ProfileAvatar(
+                    name = userName,
+                    photoBase64 = userPhoto,
+                    size = 40.dp,
+                    onClick = onOpenSettings
+                )
             }
         }
 

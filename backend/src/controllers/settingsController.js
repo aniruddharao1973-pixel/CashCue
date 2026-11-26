@@ -23,13 +23,36 @@ async function updateProfile(req, res, next) {
       return res.status(400).json({ error: 'Full name is required' });
     }
 
-    const { rows } = await query(
-      `UPDATE users
-       SET full_name = $1, phone = $2, updated_at = NOW()
-       WHERE id = $3
-       RETURNING *`,
-      [fullName, phone, req.user.id]
-    );
+    const hasPhoto = req.body.profilePhoto !== undefined;
+    let nextPhoto = null;
+    if (hasPhoto) {
+      const rawPhoto = String(req.body.profilePhoto || '').trim();
+      if (rawPhoto !== '') {
+        if (!rawPhoto.startsWith('data:image/')) {
+          return res.status(400).json({ error: 'Profile photo must be a valid data:image URL' });
+        }
+        if (rawPhoto.length > 500000) {
+          return res.status(400).json({ error: 'Profile photo exceeds 500KB limit' });
+        }
+      }
+      nextPhoto = rawPhoto;
+    }
+
+    const { rows } = hasPhoto
+      ? await query(
+          `UPDATE users
+           SET full_name = $1, phone = $2, profile_photo = $3, updated_at = NOW()
+           WHERE id = $4
+           RETURNING *`,
+          [fullName, phone, nextPhoto, req.user.id]
+        )
+      : await query(
+          `UPDATE users
+           SET full_name = $1, phone = $2, updated_at = NOW()
+           WHERE id = $3
+           RETURNING *`,
+          [fullName, phone, req.user.id]
+        );
     return res.json({ settings: serializeUser(rows[0]) });
   } catch (err) {
     return next(err);
@@ -85,8 +108,8 @@ async function updatePin(req, res, next) {
     const pin = String(req.body.pin || '').trim();
 
     if (enabled) {
-      if (!/^\d{4,6}$/.test(pin)) {
-        return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
+      if (!/^\d{4}$/.test(pin)) {
+        return res.status(400).json({ error: 'PIN must be exactly 4 digits' });
       }
       const pinHash = await bcrypt.hash(pin, 10);
       const { rows } = await query(

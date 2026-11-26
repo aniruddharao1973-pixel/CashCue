@@ -3,7 +3,6 @@ import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  BellRing,
   ChevronRight,
   Landmark,
   Plus,
@@ -30,7 +29,6 @@ import AnimatedNumber from '../components/AnimatedNumber';
 import AvatarBadge from '../components/AvatarBadge';
 import BankCardVisual from '../components/BankCardVisual';
 import EmptyState from '../components/EmptyState';
-import NotificationSimulatorModal from '../components/NotificationSimulatorModal';
 import { KpiSkeletonGrid } from '../components/Skeleton';
 import TransactionDrawer from '../components/TransactionDrawer';
 import TransactionModal from '../components/TransactionModal';
@@ -52,7 +50,6 @@ export default function DashboardPage() {
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
-  const [simModalOpen, setSimModalOpen] = useState(false);
   const [selectedTx, setSelectedTx] = useState(null);
 
   const loadData = useCallback(async () => {
@@ -130,10 +127,6 @@ export default function DashboardPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="btn" onClick={() => setSimModalOpen(true)}>
-            <BellRing size={16} style={{ color: 'var(--cyan)' }} />
-            <span>Test Auto-Parser</span>
-          </button>
           <button
             type="button"
             className="btn btn-primary"
@@ -318,8 +311,17 @@ export default function DashboardPage() {
                     .
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: banks.length > 1 ? '1fr 1fr' : '1fr', gap: 10 }}>
-                    {banks.slice(0, 2).map((bank) => (
+                  <div
+                    className="cc-scroll"
+                    style={{
+                      maxHeight: 195,
+                      paddingRight: 4,
+                      display: 'grid',
+                      gridTemplateColumns: banks.length > 1 ? '1fr 1fr' : '1fr',
+                      gap: 10,
+                    }}
+                  >
+                    {banks.map((bank) => (
                       <BankCardVisual
                         key={bank.id}
                         bank={bank}
@@ -485,7 +487,7 @@ export default function DashboardPage() {
                   No category spending recorded yet.
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="cc-scroll" style={{ maxHeight: 280, paddingRight: 6, display: 'flex', flexDirection: 'column', gap: 14 }}>
                   {topCategories.map((cat) => {
                     const pct = Math.min(100, Math.round((Number(cat.totalAmount || 0) / topCatMax) * 100));
                     return (
@@ -541,7 +543,7 @@ export default function DashboardPage() {
                 subtitle="Make a UPI payment on your Android phone or simulate a bank notification here."
               />
             ) : (
-              <div className="tx-feed-list">
+              <div className="tx-feed-list cc-scroll" style={{ maxHeight: 420, paddingRight: 6 }}>
                 {summary.recentTransactions.map((tx) => {
                   const isCredit = tx.type === 'credit';
                   return (
@@ -631,12 +633,6 @@ export default function DashboardPage() {
         initialData={editingTx}
         banks={banks}
         categories={categories}
-      />
-
-      <NotificationSimulatorModal
-        open={simModalOpen}
-        onClose={() => setSimModalOpen(false)}
-        onIngested={loadData}
       />
     </div>
   );

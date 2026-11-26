@@ -8,15 +8,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // CashCue Obsidian & Emerald Fintech Design Tokens
-val ObsidianBg = Color(0xFF07090D)
-val ObsidianSurface = Color(0xFF10151F)
-val ObsidianSurfaceAlt = Color(0xFF171E2C)
-val ObsidianBorder = Color(0xFF232D40)
+val ObsidianBg = Color(0xFF060910)
+val ObsidianSurface = Color(0xFF0E1420)
+val ObsidianSurfaceAlt = Color(0xFF151E2E)
+val ObsidianBorder = Color(0xFF232F44)
 
-val PorcelainBg = Color(0xFFF4F6F8)
+val PorcelainBg = Color(0xFFEEF2F7)
 val PureWhite = Color(0xFFFFFFFF)
-val LightSurfaceAlt = Color(0xFFECEFF4)
-val LightBorder = Color(0xFFE2E7F0)
+val LightSurfaceAlt = Color(0xFFF3F6FA)
+val LightBorder = Color(0xFFD6DFEB)
 
 val EmeraldPrimary = Color(0xFF10B981)
 val EmeraldDark = Color(0xFF059669)
@@ -35,7 +35,7 @@ val PrimaryIndigoBright = EmeraldPrimary
 val WarningAmber = AmberWarn
 
 val HeroObsidianGradient = Brush.linearGradient(
-    colors = listOf(Color(0xFF0B111A), Color(0xFF0D1E22), Color(0xFF071312))
+    colors = listOf(Color(0xFF0B111A), Color(0xFF0D1F22), Color(0xFF071312))
 )
 
 val HeroGradient = HeroObsidianGradient
@@ -72,9 +72,9 @@ private val LightColors = lightColorScheme(
     background = PorcelainBg,
     surface = PureWhite,
     surfaceVariant = LightSurfaceAlt,
-    onBackground = Color(0xFF0A0F1A),
-    onSurface = Color(0xFF0A0F1A),
-    onSurfaceVariant = Color(0xFF64748B),
+    onBackground = Color(0xFF090F1E),
+    onSurface = Color(0xFF090F1E),
+    onSurfaceVariant = Color(0xFF526075),
     outlineVariant = LightBorder,
     error = Color(0xFFE11D48),
     errorContainer = Color(0xFFFFE4E6),
@@ -93,9 +93,9 @@ private val DarkColors = darkColorScheme(
     background = ObsidianBg,
     surface = ObsidianSurface,
     surfaceVariant = ObsidianSurfaceAlt,
-    onBackground = Color(0xFFF4F6FA),
-    onSurface = Color(0xFFF4F6FA),
-    onSurfaceVariant = Color(0xFF8B95A9),
+    onBackground = Color(0xFFF4F7FC),
+    onSurface = Color(0xFFF4F7FC),
+    onSurfaceVariant = Color(0xFF919EB3),
     outlineVariant = ObsidianBorder,
     error = RoseBright,
     errorContainer = Color(0xFF4C0519),

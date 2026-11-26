@@ -1,6 +1,13 @@
 package com.cashcue.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
@@ -37,6 +45,7 @@ import com.cashcue.app.data.model.ProfileUpdateRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.components.PinKeypad
+import com.cashcue.app.ui.components.ProfileAvatar
 import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.theme.CreditGreenBright
@@ -44,6 +53,7 @@ import com.cashcue.app.ui.theme.CyanPulse
 import com.cashcue.app.ui.theme.EmeraldPrimary
 import com.cashcue.app.ui.theme.HeroObsidianGradient
 import com.cashcue.app.ui.theme.WarningAmber
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,8 +71,8 @@ fun SettingsScreen(
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var profilePhoto by remember { mutableStateOf(sessionManager.profilePhoto) }
     var pinEnabled by remember { mutableStateOf(sessionManager.pinEnabled) }
-    var biometricEnabled by remember { mutableStateOf(sessionManager.biometricEnabled) }
     var serverUrl by remember { mutableStateOf(sessionManager.baseUrl) }
     var notifPermissionGranted by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
@@ -71,16 +81,42 @@ fun SettingsScreen(
     var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
     var showPinSheet by remember { mutableStateOf(false) }
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val encoded = encodeUriToSquareBase64(context, uri)
+        if (encoded == null) {
+            onShowToast("Could not process selected photo", ToastType.ERROR)
+            return@rememberLauncherForActivityResult
+        }
+        profilePhoto = encoded
+        sessionManager.profilePhoto = encoded
+        scope.launch {
+            try {
+                val safeName = fullName.ifBlank { "CashCue User" }
+                ApiClient.getService(sessionManager).updateProfile(
+                    ProfileUpdateRequest(fullName = safeName, phone = phone, profilePhoto = encoded)
+                )
+                onShowToast("Profile photo updated", ToastType.SUCCESS)
+            } catch (e: Exception) {
+                onShowToast(e.message ?: "Saved photo locally", ToastType.INFO)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         try {
             val s = ApiClient.getService(sessionManager).getSettings().settings
             fullName = s.fullName
             email = s.email
             phone = s.phone
+            if (s.profilePhoto.isNotBlank()) {
+                profilePhoto = s.profilePhoto
+                sessionManager.profilePhoto = s.profilePhoto
+            }
             pinEnabled = s.pinEnabled
-            biometricEnabled = s.biometricEnabled
             sessionManager.pinEnabled = s.pinEnabled
-            sessionManager.biometricEnabled = s.biometricEnabled
         } catch (_: Exception) {}
     }
 
@@ -172,8 +208,8 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { BankNotificationListenerService.openNotificationAccessSettings(context) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(13.dp),
+                        modifier = Modifier.weight(1f).height(46.dp)
                     ) { Text("Access Settings", fontWeight = FontWeight.Bold) }
 
                     OutlinedButton(
@@ -196,24 +232,69 @@ fun SettingsScreen(
                                 } catch (_: Exception) {}
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(13.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(46.dp)
                     ) { Text("Refresh Status", fontWeight = FontWeight.SemiBold) }
                 }
 
                 OutlinedButton(
                     onClick = { BankNotificationListenerService.openAppInfoSettings(context) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(13.dp),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) { Text("App Info (Allow Restricted Settings)") }
             }
         }
 
-        SectionCard(title = "Account Profile", icon = Icons.Filled.Person) {
+        SectionCard(title = "Profile & Photo", icon = Icons.Filled.Person) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ProfileAvatar(
+                    name = fullName.ifBlank { email.ifBlank { "CC" } },
+                    photoBase64 = profilePhoto,
+                    size = 74.dp,
+                    onClick = { photoPickerLauncher.launch("image/*") }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = fullName.ifBlank { "CashCue User" },
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { photoPickerLauncher.launch("image/*") },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (profilePhoto.isBlank()) "Add Photo" else "Change", fontWeight = FontWeight.SemiBold)
+                        }
+                        if (profilePhoto.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    profilePhoto = ""
+                                    sessionManager.profilePhoto = ""
+                                    scope.launch {
+                                        try {
+                                            ApiClient.getService(sessionManager).updateProfile(
+                                                ProfileUpdateRequest(fullName.ifBlank { "User" }, phone, "")
+                                            )
+                                            onShowToast("Profile photo removed", ToastType.INFO)
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                            ) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+
             Text("Email: $email", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = fullName,
@@ -233,27 +314,30 @@ fun SettingsScreen(
                 onClick = {
                     scope.launch {
                         try {
-                            ApiClient.getService(sessionManager).updateProfile(ProfileUpdateRequest(fullName, phone))
+                            ApiClient.getService(sessionManager).updateProfile(
+                                ProfileUpdateRequest(fullName, phone, profilePhoto)
+                            )
                             onShowToast("Profile updated", ToastType.SUCCESS)
                         } catch (e: Exception) {
                             onShowToast(e.message ?: "Update failed", ToastType.ERROR)
                         }
                     }
                 },
-                shape = RoundedCornerShape(13.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.height(48.dp)
             ) { Text("Save Profile", fontWeight = FontWeight.Bold) }
         }
 
-        SectionCard(title = "Security Vault", icon = Icons.Filled.Security) {
+        SectionCard(title = "Security Vault (4-Digit PIN)", icon = Icons.Filled.Security) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("App PIN Lock", fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f)) {
+                    Text("4-Digit App PIN Lock", fontWeight = FontWeight.Bold)
                     Text(
-                        if (pinEnabled) "Active (4-6 digit PIN)" else "Not configured",
+                        if (pinEnabled) "Required immediately after login" else "Not configured",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -268,12 +352,12 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { showPinSheet = true },
-                    shape = RoundedCornerShape(13.dp),
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (pinEnabled) "Change PIN" else "Set PIN", fontWeight = FontWeight.Bold)
+                    Text(if (pinEnabled) "Change 4-Digit PIN" else "Set 4-Digit PIN", fontWeight = FontWeight.Bold)
                 }
                 if (pinEnabled) {
                     OutlinedButton(
@@ -283,48 +367,14 @@ fun SettingsScreen(
                                     ApiClient.getService(sessionManager).updatePin(PinUpdateRequest(false))
                                     pinEnabled = false
                                     sessionManager.pinEnabled = false
-                                    onShowToast("App PIN disabled", ToastType.INFO)
+                                    onShowToast("4-Digit PIN disabled", ToastType.INFO)
                                 } catch (_: Exception) {}
                             }
                         },
-                        shape = RoundedCornerShape(13.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.height(48.dp)
                     ) { Text("Disable") }
                 }
-            }
-
-            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Biometric Unlock", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Fingerprint / Face ID on launch",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = biometricEnabled,
-                    onCheckedChange = { enabled ->
-                        biometricEnabled = enabled
-                        sessionManager.biometricEnabled = enabled
-                        onShowToast(
-                            "Biometric unlock ${if (enabled) "enabled" else "disabled"}",
-                            ToastType.INFO
-                        )
-                        scope.launch {
-                            try {
-                                ApiClient.getService(sessionManager).updatePreferences(
-                                    PreferencesUpdateRequest(biometricEnabled = enabled)
-                                )
-                            } catch (_: Exception) {}
-                        }
-                    }
-                )
             }
         }
 
@@ -380,7 +430,8 @@ fun SettingsScreen(
                         ApiClient.reset()
                         onShowToast("Backend URL updated", ToastType.SUCCESS)
                     },
-                    shape = RoundedCornerShape(13.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(48.dp)
                 ) { Text("Save URL", fontWeight = FontWeight.Bold) }
 
                 OutlinedButton(
@@ -400,7 +451,8 @@ fun SettingsScreen(
                             }
                         }
                     },
-                    shape = RoundedCornerShape(13.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(48.dp)
                 ) { Text("Export Backup") }
             }
         }
@@ -409,6 +461,21 @@ fun SettingsScreen(
     if (showPinSheet) {
         var newPin by remember { mutableStateOf("") }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+        fun savePin(candidate: String) {
+            if (candidate.length != 4) return
+            scope.launch {
+                try {
+                    ApiClient.getService(sessionManager).updatePin(PinUpdateRequest(true, candidate))
+                    pinEnabled = true
+                    sessionManager.pinEnabled = true
+                    showPinSheet = false
+                    onShowToast("4-Digit Security PIN enabled", ToastType.SUCCESS)
+                } catch (e: Exception) {
+                    onShowToast(e.message ?: "Failed to set PIN", ToastType.ERROR)
+                }
+            }
+        }
 
         ModalBottomSheet(
             onDismissRequest = { showPinSheet = false },
@@ -423,33 +490,48 @@ fun SettingsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Configure 4–6 Digit PIN", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Text("Set 4-Digit Security PIN", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    "Tap digits below, then tap the check button to save",
+                    "Enter 4 digits to lock CashCue after login",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 PinKeypad(
                     pinLength = newPin.length,
-                    onDigit = { d -> if (newPin.length < 6) newPin += d },
-                    onBackspace = { if (newPin.isNotEmpty()) newPin = newPin.dropLast(1) },
-                    onSubmit = {
-                        if (newPin.length < 4) return@PinKeypad
-                        scope.launch {
-                            try {
-                                ApiClient.getService(sessionManager).updatePin(PinUpdateRequest(true, newPin))
-                                pinEnabled = true
-                                sessionManager.pinEnabled = true
-                                showPinSheet = false
-                                onShowToast("App PIN enabled", ToastType.SUCCESS)
-                            } catch (e: Exception) {
-                                onShowToast(e.message ?: "Failed to set PIN", ToastType.ERROR)
+                    maxDigits = 4,
+                    onDigit = { d ->
+                        if (newPin.length < 4) {
+                            val next = newPin + d
+                            newPin = next
+                            if (next.length == 4) {
+                                savePin(next)
                             }
                         }
-                    }
+                    },
+                    onBackspace = { if (newPin.isNotEmpty()) newPin = newPin.dropLast(1) },
+                    onClear = { newPin = "" },
+                    onSubmit = { savePin(newPin) }
                 )
             }
         }
+    }
+}
+
+private fun encodeUriToSquareBase64(context: Context, uri: Uri): String? {
+    return try {
+        val stream = context.contentResolver.openInputStream(uri) ?: return null
+        val decoded = stream.use { BitmapFactory.decodeStream(it) } ?: return null
+        val side = minOf(decoded.width, decoded.height)
+        val x = (decoded.width - side) / 2
+        val y = (decoded.height - side) / 2
+        val cropped = Bitmap.createBitmap(decoded, x, y, side, side)
+        val scaled = Bitmap.createScaledBitmap(cropped, 256, 256, true)
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        "data:image/jpeg;base64,$base64"
+    } catch (_: Exception) {
+        null
     }
 }
 

@@ -19,6 +19,7 @@ model User {
   pinEnabled                Boolean           @default(false) @map("pin_enabled")
   biometricEnabled          Boolean           @default(false) @map("biometric_enabled")
   notificationAccessEnabled Boolean           @default(false) @map("notification_access_enabled")
+  profilePhoto              String            @default("") @map("profile_photo")
   createdAt                 DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

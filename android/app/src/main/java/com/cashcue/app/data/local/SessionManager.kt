@@ -44,6 +44,10 @@ class SessionManager(context: Context) {
             ?: "No notifications captured yet"
         set(value) = prefs.edit().putString("last_notification_log", value).apply()
 
+    var profilePhoto: String
+        get() = prefs.getString("profile_photo", "") ?: ""
+        set(value) = prefs.edit().putString("profile_photo", value).apply()
+
     @Synchronized
     fun getPendingNotifications(): List<NotificationIngestRequest> {
         val raw = prefs.getString("pending_notifications", null) ?: return emptyList()
@@ -80,7 +84,12 @@ class SessionManager(context: Context) {
     fun isLoggedIn(): Boolean = !token.isNullOrBlank()
 
     fun clearAuth() {
-        prefs.edit().remove("jwt_token").remove("pin_enabled").remove("biometric_enabled").apply()
+        prefs.edit()
+            .remove("jwt_token")
+            .remove("pin_enabled")
+            .remove("biometric_enabled")
+            .remove("profile_photo")
+            .apply()
     }
 
     companion object {

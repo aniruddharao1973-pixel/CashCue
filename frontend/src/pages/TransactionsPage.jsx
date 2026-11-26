@@ -296,7 +296,7 @@ export default function TransactionsPage() {
           />
         </div>
       ) : viewMode === 'timeline' ? (
-        <div>
+        <div className="cc-scroll" style={{ maxHeight: 'calc(100vh - 340px)', minHeight: 300, paddingRight: 6 }}>
           {groupedTransactions.map((group) => (
             <div className="tx-date-group animate-in" key={group.label}>
               <div className="tx-date-header">
@@ -401,7 +401,7 @@ export default function TransactionsPage() {
         </div>
       ) : (
         <div className="card animate-in">
-          <div className="table-wrap">
+          <div className="table-wrap cc-scroll" style={{ maxHeight: 'calc(100vh - 340px)', minHeight: 300 }}>
             <table>
               <thead>
                 <tr>

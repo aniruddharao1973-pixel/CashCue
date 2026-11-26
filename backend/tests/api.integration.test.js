@@ -375,6 +375,21 @@ test('Dashboard summary, reports, CSV & Excel exports work', async () => {
 });
 
 test('Settings PIN lock, preferences, backup and restore work', async () => {
+  const samplePhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const profileRes = await request(app)
+    .put('/api/settings/profile')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ fullName: 'Aniruddha Updated', phone: '9876543210', profilePhoto: samplePhoto });
+  assert.equal(profileRes.status, 200);
+  assert.equal(profileRes.body.settings.fullName, 'Aniruddha Updated');
+  assert.equal(profileRes.body.settings.profilePhoto, samplePhoto);
+
+  const badPinRes = await request(app)
+    .put('/api/settings/pin')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ enabled: true, pin: '123456' });
+  assert.equal(badPinRes.status, 400);
+
   const pinRes = await request(app)
     .put('/api/settings/pin')
     .set('Authorization', `Bearer ${token}`)

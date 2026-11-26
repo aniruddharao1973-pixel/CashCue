@@ -287,7 +287,7 @@ fun AuthScreen(
                                 sessionManager.token = res.token
                                 sessionManager.darkTheme = res.user.theme == "dark"
                                 sessionManager.pinEnabled = res.user.pinEnabled
-                                sessionManager.biometricEnabled = res.user.biometricEnabled
+                                sessionManager.profilePhoto = res.user.profilePhoto
                                 onShowToast("Welcome back, ${res.user.fullName}!", ToastType.SUCCESS)
                                 onAuthenticated(res.user)
                             } catch (e: Exception) {

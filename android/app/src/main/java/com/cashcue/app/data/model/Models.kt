@@ -36,7 +36,8 @@ data class UserProfile(
     val theme: String = "light",
     val pinEnabled: Boolean = false,
     val biometricEnabled: Boolean = false,
-    val notificationAccessEnabled: Boolean = false
+    val notificationAccessEnabled: Boolean = false,
+    val profilePhoto: String = ""
 )
 
 data class DashboardSummary(
@@ -222,7 +223,8 @@ data class NotificationIngestResponse(
 
 data class ProfileUpdateRequest(
     val fullName: String,
-    val phone: String
+    val phone: String,
+    val profilePhoto: String? = null
 )
 
 data class PreferencesUpdateRequest(

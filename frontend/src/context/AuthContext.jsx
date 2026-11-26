@@ -4,6 +4,28 @@ import { useTheme } from './ThemeContext';
 
 const AuthContext = createContext();
 
+function mergeAvatarCache(userObj) {
+  if (!userObj) return null;
+  const key = userObj.email ? `cashcue_avatar_${userObj.email}` : null;
+  if (userObj.profilePhoto) {
+    if (key) {
+      try {
+        localStorage.setItem(key, userObj.profilePhoto);
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+    return userObj;
+  }
+  if (key) {
+    const cached = localStorage.getItem(key);
+    if (cached) {
+      return { ...userObj, profilePhoto: cached };
+    }
+  }
+  return userObj;
+}
+
 export function AuthProvider({ children }) {
   const { setTheme } = useTheme();
   const [user, setUser] = useState(null);
@@ -20,11 +42,12 @@ export function AuthProvider({ children }) {
     }
     try {
       const data = await authApi.me();
-      setUser(data.user);
-      if (data.user?.theme) {
-        setTheme(data.user.theme);
+      const hydrated = mergeAvatarCache(data.user);
+      setUser(hydrated);
+      if (hydrated?.theme) {
+        setTheme(hydrated.theme);
       }
-      if (data.user?.pinEnabled && sessionStorage.getItem('cashcue_pin_unlocked') !== 'true') {
+      if (hydrated?.pinEnabled && sessionStorage.getItem('cashcue_pin_unlocked') !== 'true') {
         setIsLocked(true);
       }
     } catch {
@@ -41,24 +64,32 @@ export function AuthProvider({ children }) {
 
   const loginSuccess = ({ token, user: loggedInUser }) => {
     localStorage.setItem('cashcue_token', token);
-    sessionStorage.setItem('cashcue_pin_unlocked', 'true');
-    setUser(loggedInUser);
-    if (loggedInUser?.theme) {
-      setTheme(loggedInUser.theme);
+    const hydrated = mergeAvatarCache(loggedInUser);
+    setUser(hydrated);
+    if (hydrated?.theme) {
+      setTheme(hydrated.theme);
     }
-    setIsLocked(false);
+    if (hydrated?.pinEnabled) {
+      sessionStorage.removeItem('cashcue_pin_unlocked');
+      setIsLocked(true);
+    } else {
+      sessionStorage.setItem('cashcue_pin_unlocked', 'true');
+      setIsLocked(false);
+    }
   };
 
   const refreshUser = async () => {
     const data = await authApi.me();
-    setUser(data.user);
-    return data.user;
+    const hydrated = mergeAvatarCache(data.user);
+    setUser(hydrated);
+    return hydrated;
   };
 
   const updateUserState = (nextUser) => {
-    setUser(nextUser);
-    if (nextUser?.theme) {
-      setTheme(nextUser.theme);
+    const hydrated = mergeAvatarCache(nextUser);
+    setUser(hydrated);
+    if (hydrated?.theme) {
+      setTheme(hydrated.theme);
     }
   };
 

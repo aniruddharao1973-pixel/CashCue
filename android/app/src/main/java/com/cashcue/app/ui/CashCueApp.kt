@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -28,7 +27,6 @@ import androidx.navigation.navArgument
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
-import com.cashcue.app.security.BiometricHelper
 import com.cashcue.app.ui.components.CashCueFloatingNavBar
 import com.cashcue.app.ui.components.CashCueToastBanner
 import com.cashcue.app.ui.components.PinKeypad
@@ -44,7 +42,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
     var darkTheme by remember { mutableStateOf(sessionManager.darkTheme) }
-    var unlocked by remember { mutableStateOf(!sessionManager.pinEnabled && !sessionManager.biometricEnabled) }
+    var unlocked by remember { mutableStateOf(!sessionManager.pinEnabled) }
     var activeToast by remember { mutableStateOf<ToastMessage?>(null) }
 
     val navController = rememberNavController()
@@ -77,11 +75,17 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
             Box(Modifier.fillMaxSize()) {
                 if (sessionManager.isLoggedIn() && !unlocked && currentRoute != "splash" && currentRoute != "auth") {
                     LockGateScreen(
-                        activity = activity,
                         sessionManager = sessionManager,
                         onUnlocked = {
                             unlocked = true
                             showToast("CashCue unlocked", ToastType.SUCCESS)
+                        },
+                        onSignOut = {
+                            sessionManager.clearAuth()
+                            unlocked = true
+                            navController.navigate("auth") {
+                                popUpTo(0) { inclusive = true }
+                            }
                         }
                     )
                 } else {
@@ -105,7 +109,12 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                                 sessionManager = sessionManager,
                                 onAuthenticated = { user ->
                                     darkTheme = user.theme == "dark"
-                                    unlocked = true
+                                    sessionManager.pinEnabled = user.pinEnabled
+                                    if (user.profilePhoto.isNotBlank()) {
+                                        sessionManager.profilePhoto = user.profilePhoto
+                                    }
+                                    // Immediately trigger 4-digit security PIN gate after login if PIN is enabled
+                                    unlocked = !user.pinEnabled
                                     navController.navigate("dashboard") {
                                         popUpTo("auth") { inclusive = true }
                                     }
@@ -218,48 +227,35 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
 
 @Composable
 private fun LockGateScreen(
-    activity: FragmentActivity,
     sessionManager: SessionManager,
-    onUnlocked: () -> Unit
+    onUnlocked: () -> Unit,
+    onSignOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
 
-    fun triggerBiometric() {
-        if (sessionManager.biometricEnabled && BiometricHelper.isBiometricAvailable(activity)) {
-            BiometricHelper.authenticate(
-                activity = activity,
-                onSuccess = onUnlocked,
-                onError = { msg -> error = msg }
-            )
-        }
-    }
-
-    fun submitPin() {
-        if (pin.length < 4 || verifying) return
+    fun submitPin(candidate: String = pin) {
+        if (candidate.length != 4 || verifying) return
         verifying = true
         error = null
         scope.launch {
             try {
-                val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(pin))
+                val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(candidate))
                 if (res.valid) {
                     onUnlocked()
                 } else {
-                    error = "Incorrect PIN. Try again."
+                    error = "Incorrect 4-digit PIN. Try again."
                     pin = ""
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Verification failed"
+                pin = ""
             } finally {
                 verifying = false
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        triggerBiometric()
     }
 
     Surface(
@@ -289,7 +285,7 @@ private fun LockGateScreen(
             Text("CashCue Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (sessionManager.pinEnabled) "Enter your App PIN to unlock" else "Verify biometrics to continue",
+                text = "Enter your 4-digit PIN to continue",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -306,33 +302,37 @@ private fun LockGateScreen(
                 Spacer(Modifier.height(10.dp))
             }
 
-            if (sessionManager.pinEnabled) {
-                PinKeypad(
-                    pinLength = pin.length,
-                    showBiometric = sessionManager.biometricEnabled,
-                    onDigit = { d ->
-                        error = null
-                        if (pin.length < 6) pin += d
-                    },
-                    onBackspace = {
-                        if (pin.isNotEmpty()) pin = pin.dropLast(1)
-                    },
-                    onSubmit = ::submitPin,
-                    onBiometricClick = ::triggerBiometric
-                )
-                if (verifying) {
-                    Spacer(Modifier.height(16.dp))
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                }
-            } else if (sessionManager.biometricEnabled) {
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = ::triggerBiometric,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(54.dp)
-                ) {
-                    Text("Unlock with Biometrics", fontWeight = FontWeight.Bold)
-                }
+            PinKeypad(
+                pinLength = pin.length,
+                maxDigits = 4,
+                onDigit = { d ->
+                    error = null
+                    if (pin.length < 4) {
+                        val next = pin + d
+                        pin = next
+                        if (next.length == 4) {
+                            submitPin(next)
+                        }
+                    }
+                },
+                onBackspace = {
+                    if (pin.isNotEmpty()) pin = pin.dropLast(1)
+                },
+                onClear = {
+                    error = null
+                    pin = ""
+                },
+                onSubmit = { submitPin(pin) }
+            )
+
+            if (verifying) {
+                Spacer(Modifier.height(14.dp))
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            }
+
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = onSignOut) {
+                Text("Sign Out", fontWeight = FontWeight.SemiBold)
             }
         }
     }

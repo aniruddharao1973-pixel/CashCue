@@ -14,6 +14,7 @@ function serializeUser(row) {
     pinEnabled: Boolean(row.pin_enabled),
     biometricEnabled: Boolean(row.biometric_enabled),
     notificationAccessEnabled: Boolean(row.notification_access_enabled),
+    profilePhoto: row.profile_photo || '',
     createdAt: row.created_at,
   };
 }

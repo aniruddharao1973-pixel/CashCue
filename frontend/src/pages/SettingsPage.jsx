@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  Camera,
   Download,
-  Fingerprint,
   Lock,
   Moon,
   Palette,
   RefreshCw,
   Shield,
   Sun,
+  Trash2,
   Upload,
   User,
 } from 'lucide-react';
@@ -17,15 +18,40 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { downloadBlob, formatDateTime } from '../utils/format';
-import NotificationSimulatorModal from '../components/NotificationSimulatorModal';
+import AvatarBadge from '../components/AvatarBadge';
 
 const SETTINGS_TABS = [
-  { key: 'profile', label: 'Profile', icon: User },
+  { key: 'profile', label: 'Profile & Photo', icon: User },
   { key: 'security', label: 'Security Vault', icon: Shield },
   { key: 'appearance', label: 'Appearance', icon: Palette },
   { key: 'notifications', label: 'Notifications & Logs', icon: Bell },
   { key: 'backup', label: 'Backup & Restore', icon: Download },
 ];
+
+function compressImageToSquareBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => reject(new Error('Could not load selected image'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function SettingsPage() {
   const { user, updateUserState, lockApp } = useAuth();
@@ -35,15 +61,14 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('profile');
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [profilePhoto, setProfilePhoto] = useState(user?.profilePhoto || '');
   const [currency, setCurrency] = useState(user?.currency || 'INR');
-  const [biometricEnabled, setBiometricEnabled] = useState(Boolean(user?.biometricEnabled));
   const [notificationAccessEnabled, setNotificationAccessEnabled] = useState(
     Boolean(user?.notificationAccessEnabled)
   );
   const [pinEnabled, setPinEnabled] = useState(Boolean(user?.pinEnabled));
   const [pinInput, setPinInput] = useState('');
   const [logs, setLogs] = useState([]);
-  const [simOpen, setSimOpen] = useState(false);
 
   useEffect(() => {
     settingsApi
@@ -52,8 +77,8 @@ export default function SettingsPage() {
         const s = res.settings;
         setFullName(s.fullName || '');
         setPhone(s.phone || '');
+        if (s.profilePhoto !== undefined) setProfilePhoto(s.profilePhoto || '');
         setCurrency(s.currency || 'INR');
-        setBiometricEnabled(Boolean(s.biometricEnabled));
         setNotificationAccessEnabled(Boolean(s.notificationAccessEnabled));
         setPinEnabled(Boolean(s.pinEnabled));
         updateUserState(s);
@@ -66,11 +91,51 @@ export default function SettingsPage() {
       .catch(() => {});
   }, []);
 
+  const persistPhotoCache = (nextPhoto) => {
+    if (!user?.email) return;
+    const key = `cashcue_avatar_${user.email}`;
+    try {
+      if (nextPhoto) localStorage.setItem(key, nextPhoto);
+      else localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToSquareBase64(file);
+      setProfilePhoto(dataUrl);
+      persistPhotoCache(dataUrl);
+      const res = await settingsApi.updateProfile({ fullName, phone, profilePhoto: dataUrl });
+      updateUserState({ ...res.settings, profilePhoto: res.settings?.profilePhoto || dataUrl });
+      toast.success('Profile photo updated');
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Could not update photo');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setProfilePhoto('');
+    persistPhotoCache('');
+    try {
+      const res = await settingsApi.updateProfile({ fullName, phone, profilePhoto: '' });
+      updateUserState({ ...res.settings, profilePhoto: '' });
+      toast.info('Profile photo removed');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to remove photo');
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     try {
-      const res = await settingsApi.updateProfile({ fullName, phone });
-      updateUserState(res.settings);
+      const res = await settingsApi.updateProfile({ fullName, phone, profilePhoto });
+      updateUserState({ ...res.settings, profilePhoto: res.settings?.profilePhoto ?? profilePhoto });
       toast.success('Profile updated');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile');
@@ -90,14 +155,18 @@ export default function SettingsPage() {
 
   const handleSavePin = async (e) => {
     e.preventDefault();
+    if (!/^\d{4}$/.test(pinInput)) {
+      toast.error('PIN must be exactly 4 digits');
+      return;
+    }
     try {
       const res = await settingsApi.updatePin({ enabled: true, pin: pinInput });
       setPinEnabled(true);
       setPinInput('');
       updateUserState(res.settings);
-      toast.success('App PIN Vault enabled');
+      toast.success('4-Digit Security PIN enabled');
     } catch (err) {
-      toast.error(err.response?.data?.error || 'PIN must be 4 to 6 digits');
+      toast.error(err.response?.data?.error || 'PIN must be exactly 4 digits');
     }
   };
 
@@ -106,7 +175,7 @@ export default function SettingsPage() {
       const res = await settingsApi.updatePin({ enabled: false });
       setPinEnabled(false);
       updateUserState(res.settings);
-      toast.info('App PIN Vault disabled');
+      toast.info('4-Digit Security PIN disabled');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to disable PIN');
     }
@@ -151,7 +220,7 @@ export default function SettingsPage() {
         <div>
           <h1 className="page-title">Settings &amp; Security</h1>
           <p className="page-subtitle">
-            Manage profile, PIN &amp; biometric vault, theme preferences, notification logs &amp; backups
+            Manage profile photo, 4-digit PIN vault, light/dark appearance, notification logs &amp; backups
           </p>
         </div>
       </div>
@@ -176,15 +245,36 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === 'profile' && (
-        <div className="card animate-in" style={{ maxWidth: 640 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 18 }}>
-            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
-              <User size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0 }}>Account Profile</h3>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Synced across your web &amp; Android devices
+        <div className="card animate-in" style={{ maxWidth: 680 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 22, flexWrap: 'wrap' }}>
+            <AvatarBadge
+              name={fullName || user?.email || 'CC'}
+              photo={profilePhoto}
+              circle
+              size={84}
+            />
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <h3 style={{ margin: '0 0 4px' }}>{fullName || 'Your Profile'}</h3>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+                Upload a square profile photo synced across Web &amp; Android
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer' }}>
+                  <Camera size={14} />
+                  <span>{profilePhoto ? 'Change Photo' : 'Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+                {profilePhoto && (
+                  <button type="button" className="btn btn-sm btn-danger" onClick={handleRemovePhoto}>
+                    <Trash2 size={14} />
+                    <span>Remove</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -222,41 +312,41 @@ export default function SettingsPage() {
                 <Shield size={18} />
               </div>
               <div>
-                <h3 style={{ margin: 0 }}>Security Vault</h3>
+                <h3 style={{ margin: 0 }}>Security Vault (4-Digit PIN)</h3>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Protect ledger access with a 4–6 digit PIN &amp; Android biometrics
+                  Automatically locks Web &amp; Android right after sign-in when enabled
                 </div>
               </div>
             </div>
             <span className={`badge ${pinEnabled ? 'badge-credit' : 'badge-neutral'}`}>
-              PIN: {pinEnabled ? 'Active' : 'Off'}
+              PIN: {pinEnabled ? 'Active (4-Digit)' : 'Off'}
             </span>
           </div>
 
           <form onSubmit={handleSavePin} style={{ marginBottom: 16 }}>
             <div className="field">
-              <label>Set or Update App PIN (4–6 digits)</label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <label>App PIN Lock (Strictly 4 digits)</label>
+              <div style={{ display: 'flex', gap: 10 }}>
                 <input
                   type="password"
                   inputMode="numeric"
-                  maxLength={6}
+                  maxLength={4}
                   className="input mono"
-                  placeholder="Enter 4–6 digit PIN"
+                  placeholder="Enter 4-digit PIN"
                   value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
                   required
                 />
-                <button type="submit" className="btn btn-primary">
+                <button type="submit" className="btn btn-primary" disabled={pinInput.length !== 4}>
                   <Lock size={15} />
-                  <span>{pinEnabled ? 'Update' : 'Enable'}</span>
+                  <span>{pinEnabled ? 'Update PIN' : 'Enable PIN'}</span>
                 </button>
               </div>
             </div>
           </form>
 
           {pinEnabled && (
-            <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+            <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" className="btn btn-sm" onClick={lockApp}>
                 <Lock size={14} />
                 <span>Lock Vault Now</span>
@@ -266,37 +356,6 @@ export default function SettingsPage() {
               </button>
             </div>
           )}
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingTop: 16,
-              borderTop: '1px solid var(--border)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-              <Fingerprint size={20} style={{ color: 'var(--primary)' }} />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Biometric Unlock</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  Use Fingerprint / Face unlock on supported Android devices
-                </div>
-              </div>
-            </div>
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={biometricEnabled}
-                onChange={(e) => {
-                  setBiometricEnabled(e.target.checked);
-                  handleUpdatePreferences({ biometricEnabled: e.target.checked });
-                }}
-              />
-              <span className="slider" />
-            </label>
-          </div>
         </div>
       )}
 
@@ -335,7 +394,7 @@ export default function SettingsPage() {
               style={{
                 padding: 16,
                 borderRadius: 16,
-                border: theme === 'light' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                border: theme === 'light' ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
                 background: theme === 'light' ? 'var(--primary-soft)' : 'var(--surface-alt)',
                 color: 'var(--text)',
                 cursor: 'pointer',
@@ -346,15 +405,15 @@ export default function SettingsPage() {
                 style={{
                   height: 68,
                   borderRadius: 10,
-                  background: '#f4f6f8',
-                  border: '1px solid #e2e8f0',
+                  background: '#eef2f7',
+                  border: '1px solid #d6dfeb',
                   padding: 8,
                   marginBottom: 10,
                 }}
               >
                 <div style={{ width: '55%', height: 8, borderRadius: 4, background: '#059669', marginBottom: 6 }} />
-                <div style={{ width: '80%', height: 6, borderRadius: 4, background: '#cbd5e1', marginBottom: 4 }} />
-                <div style={{ width: '40%', height: 6, borderRadius: 4, background: '#e2e8f0' }} />
+                <div style={{ width: '80%', height: 6, borderRadius: 4, background: '#94a3b8', marginBottom: 4 }} />
+                <div style={{ width: '40%', height: 6, borderRadius: 4, background: '#cbd5e1' }} />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
                 <Sun size={16} />
@@ -368,7 +427,7 @@ export default function SettingsPage() {
               style={{
                 padding: 16,
                 borderRadius: 16,
-                border: theme === 'dark' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                border: theme === 'dark' ? '2px solid var(--primary)' : '1px solid var(--border-strong)',
                 background: theme === 'dark' ? 'var(--primary-soft)' : 'var(--surface-alt)',
                 color: 'var(--text)',
                 cursor: 'pointer',
@@ -379,8 +438,8 @@ export default function SettingsPage() {
                 style={{
                   height: 68,
                   borderRadius: 10,
-                  background: '#07090d',
-                  border: '1px solid rgba(255,255,255,0.12)',
+                  background: '#060910',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
                   padding: 8,
                   marginBottom: 10,
                 }}
@@ -441,18 +500,15 @@ export default function SettingsPage() {
                 <RefreshCw size={14} />
                 <span>Refresh</span>
               </button>
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => setSimOpen(true)}>
-                Test Auto-Parser
-              </button>
             </div>
           </div>
 
           {logs.length === 0 ? (
             <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-              No bank notification events recorded yet. Enable Notification Access on Android or click &quot;Test Auto-Parser&quot;.
+              No bank notification events recorded yet. Enable Notification Access in the CashCue Android app to capture bank &amp; UPI alerts.
             </p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap cc-scroll" style={{ maxHeight: 420 }}>
               <table>
                 <thead>
                   <tr>
@@ -464,7 +520,7 @@ export default function SettingsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.slice(0, 20).map((log) => (
+                  {logs.slice(0, 25).map((log) => (
                     <tr key={log.id}>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                         {formatDateTime(log.receivedAt)}
@@ -530,8 +586,6 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
-
-      <NotificationSimulatorModal open={simOpen} onClose={() => setSimOpen(false)} onIngested={refreshLogs} />
     </div>
   );
 }

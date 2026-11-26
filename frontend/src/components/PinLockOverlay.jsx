@@ -20,8 +20,8 @@ export default function PinLockOverlay() {
   }, []);
 
   const verifyCurrentPin = useCallback(
-    async (candidate = pin) => {
-      if (candidate.length < 4 || checking) return;
+    async (candidate) => {
+      if (candidate.length !== 4 || checking) return;
       setError('');
       setChecking(true);
       try {
@@ -31,53 +31,55 @@ export default function PinLockOverlay() {
           unlockApp();
           toast.success('CashCue vault unlocked');
         } else {
-          setError('Incorrect PIN. Please try again.');
+          setError('Incorrect 4-digit PIN. Please try again.');
           setPin('');
           triggerShake();
         }
       } catch (err) {
         setError(err.response?.data?.error || 'Could not verify PIN');
+        setPin('');
         triggerShake();
       } finally {
         setChecking(false);
       }
     },
-    [checking, pin, toast, triggerShake, unlockApp]
+    [checking, toast, triggerShake, unlockApp]
+  );
+
+  const handleNextPin = useCallback(
+    (next) => {
+      setError('');
+      setPin(next);
+      if (next.length === 4) {
+        verifyCurrentPin(next);
+      }
+    },
+    [verifyCurrentPin]
   );
 
   useEffect(() => {
     if (!isLocked) return;
     const onKeyDown = (e) => {
+      if (checking) return;
       if (/^\d$/.test(e.key)) {
-        setPin((prev) => (prev.length < 6 ? prev + e.key : prev));
+        if (pin.length < 4) handleNextPin(pin + e.key);
       } else if (e.key === 'Backspace') {
         setPin((prev) => prev.slice(0, -1));
-      } else if (e.key === 'Enter') {
-        verifyCurrentPin();
+      } else if (e.key === 'Enter' && pin.length === 4) {
+        verifyCurrentPin(pin);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isLocked, verifyCurrentPin]);
+  }, [isLocked, checking, pin, handleNextPin, verifyCurrentPin]);
 
   if (!isLocked) return null;
-
-  const appendDigit = (d) => {
-    if (checking || pin.length >= 6) return;
-    setError('');
-    setPin((prev) => prev + d);
-  };
-
-  const backspace = () => {
-    if (checking) return;
-    setPin((prev) => prev.slice(0, -1));
-  };
 
   return (
     <div className="modal-backdrop" style={{ zIndex: 120 }}>
       <div
         className={`modal-card ${shake ? 'shake' : ''}`}
-        style={{ maxWidth: 400, textAlign: 'center', padding: '28px 24px' }}
+        style={{ maxWidth: 390, textAlign: 'center', padding: '28px 24px' }}
       >
         <div
           style={{
@@ -96,11 +98,11 @@ export default function PinLockOverlay() {
         </div>
         <h2 style={{ margin: '0 0 6px', fontWeight: 700 }}>CashCue Security Vault</h2>
         <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.86rem' }}>
-          Tap or type your 4–6 digit App PIN
+          Enter your 4-digit Security PIN
         </p>
 
         <div className="pin-dots">
-          {Array.from({ length: 6 }).map((_, idx) => (
+          {Array.from({ length: 4 }).map((_, idx) => (
             <div key={idx} className={`pin-dot ${idx < pin.length ? 'filled' : ''}`} />
           ))}
         </div>
@@ -114,7 +116,9 @@ export default function PinLockOverlay() {
               type="button"
               className="pin-key"
               disabled={checking}
-              onClick={() => appendDigit(d)}
+              onClick={() => {
+                if (pin.length < 4) handleNextPin(pin + d);
+              }}
             >
               {d}
             </button>
@@ -124,7 +128,10 @@ export default function PinLockOverlay() {
             className="pin-key"
             style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
             disabled={checking}
-            onClick={() => setPin('')}
+            onClick={() => {
+              setError('');
+              setPin('');
+            }}
           >
             CLR
           </button>
@@ -132,7 +139,9 @@ export default function PinLockOverlay() {
             type="button"
             className="pin-key"
             disabled={checking}
-            onClick={() => appendDigit('0')}
+            onClick={() => {
+              if (pin.length < 4) handleNextPin(pin + '0');
+            }}
           >
             0
           </button>
@@ -140,27 +149,16 @@ export default function PinLockOverlay() {
             type="button"
             className="pin-key"
             disabled={checking}
-            onClick={backspace}
+            onClick={() => setPin((prev) => prev.slice(0, -1))}
             aria-label="Delete digit"
           >
             <Delete size={20} />
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn" style={{ flex: 1 }} onClick={logout}>
-            Sign Out
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ flex: 1.4 }}
-            disabled={checking || pin.length < 4}
-            onClick={() => verifyCurrentPin(pin)}
-          >
-            {checking ? 'Verifying...' : 'Unlock Vault'}
-          </button>
-        </div>
+        <button type="button" className="btn" style={{ width: '100%' }} onClick={logout}>
+          Sign Out
+        </button>
       </div>
     </div>
   );

@@ -237,7 +237,7 @@ export default function ReportsPage() {
               </ResponsiveContainer>
             </div>
 
-            <div className="table-wrap">
+            <div className="table-wrap cc-scroll" style={{ maxHeight: 340 }}>
               <table>
                 <thead>
                   <tr>
@@ -312,7 +312,7 @@ export default function ReportsPage() {
               </ResponsiveContainer>
             </div>
 
-            <div className="table-wrap">
+            <div className="table-wrap cc-scroll" style={{ maxHeight: 340 }}>
               <table>
                 <thead>
                   <tr>
@@ -388,7 +388,7 @@ export default function ReportsPage() {
             <h3 style={{ marginTop: 0 }}>
               Breakdown ({formatCurrency(categoryData.grandTotal, currency)})
             </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="cc-scroll" style={{ maxHeight: 340, paddingRight: 6, display: 'flex', flexDirection: 'column', gap: 14 }}>
               {categoryData.categories.map((c) => (
                 <div key={c.categoryId}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>

@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BarChart3,
-  BellRing,
+  Camera,
   ChevronDown,
   Landmark,
   LayoutDashboard,
@@ -23,7 +23,6 @@ import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import AvatarBadge from './AvatarBadge';
 import CommandPalette from './CommandPalette';
-import NotificationSimulatorModal from './NotificationSimulatorModal';
 import TransactionModal from './TransactionModal';
 
 const NAV_ITEMS = [
@@ -44,7 +43,6 @@ export default function Layout() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickTxOpen, setQuickTxOpen] = useState(false);
-  const [quickSimOpen, setQuickSimOpen] = useState(false);
   const [banks, setBanks] = useState([]);
   const [categories, setCategories] = useState([]);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -178,41 +176,48 @@ export default function Layout() {
                 className="cc-user-trigger"
                 onClick={() => setMenuOpen((v) => !v)}
               >
-                <AvatarBadge name={user?.fullName || user?.email || 'CC'} />
-                <span
-                  style={{
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    maxWidth: 100,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
+                <AvatarBadge
+                  name={user?.fullName || user?.email || 'CC'}
+                  photo={user?.profilePhoto || ''}
+                  circle
+                  size={32}
+                />
+                <span className="cc-user-name">
                   {user?.fullName?.split(' ')[0] || 'Account'}
                 </span>
-                <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />
+                <ChevronDown size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
               </button>
 
               {menuOpen && (
                 <div className="cc-user-dropdown">
                   <div
                     style={{
-                      padding: '8px 10px 10px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px 12px',
                       borderBottom: '1px solid var(--border)',
                       marginBottom: 6,
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{user?.fullName}</div>
-                    <div
-                      style={{
-                        fontSize: '0.75rem',
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {user?.email}
+                    <AvatarBadge
+                      name={user?.fullName || user?.email || 'CC'}
+                      photo={user?.profilePhoto || ''}
+                      circle
+                      size={38}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{user?.fullName}</div>
+                      <div
+                        style={{
+                          fontSize: '0.74rem',
+                          color: 'var(--text-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {user?.email}
+                      </div>
                     </div>
                   </div>
 
@@ -232,11 +237,11 @@ export default function Layout() {
                     className="cc-dropdown-item"
                     onClick={() => {
                       setMenuOpen(false);
-                      setQuickSimOpen(true);
+                      navigate('/settings');
                     }}
                   >
-                    <BellRing size={15} style={{ color: 'var(--cyan)' }} />
-                    <span>Test Auto-Parser</span>
+                    <Camera size={15} style={{ color: 'var(--cyan)' }} />
+                    <span>Profile &amp; Photo</span>
                   </button>
                   <button
                     type="button"
@@ -289,7 +294,6 @@ export default function Layout() {
         onClose={() => setCmdOpen(false)}
         onToggleTheme={handleToggleTheme}
         onOpenAddTx={openQuickTx}
-        onOpenSimulator={() => setQuickSimOpen(true)}
       />
 
       <TransactionModal
@@ -298,12 +302,6 @@ export default function Layout() {
         onSaved={() => setRefreshToken((n) => n + 1)}
         banks={banks}
         categories={categories}
-      />
-
-      <NotificationSimulatorModal
-        open={quickSimOpen}
-        onClose={() => setQuickSimOpen(false)}
-        onIngested={() => setRefreshToken((n) => n + 1)}
       />
     </div>
   );
