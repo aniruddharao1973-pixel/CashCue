@@ -171,7 +171,7 @@ function extractCounterparty(text, type) {
     const match = text.match(regex);
     if (match && match[1]) {
       const cleaned = match[1].replace(/\s+/g, ' ').trim();
-      if (cleaned && !/^(rs|inr|your|a\/c|acct|account|upi|bank)$/i.test(cleaned)) {
+      if (cleaned && !/^(rs|inr|your|a\/c|acct|account|upi|bank|view|details|check|tap|open|more|here|now|you)$/i.test(cleaned)) {
         return cleaned.slice(0, 120);
       }
     }

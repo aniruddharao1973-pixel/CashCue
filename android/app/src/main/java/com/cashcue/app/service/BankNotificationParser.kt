@@ -166,7 +166,10 @@ object BankNotificationParser {
         }
         val match = regex.find(text)
         if (match != null) {
-            return match.groupValues[1].replace(Regex("\\s+"), " ").trim()
+            val cleaned = match.groupValues[1].replace(Regex("\\s+"), " ").trim()
+            if (cleaned.isNotBlank() && !Regex("^(rs|inr|your|a/c|acct|account|upi|bank|view|details|check|tap|open|more|here|now|you)$", RegexOption.IGNORE_CASE).matches(cleaned)) {
+                return cleaned
+            }
         }
 
         val vpa = Regex("\\b([a-zA-Z0-9._-]+@[a-zA-Z0-9]+)\\b").find(text)

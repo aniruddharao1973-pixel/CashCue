@@ -56,7 +56,7 @@ const DEFAULT_CATEGORIES = [
     keywords: [
       'electricity', 'power', 'bescom', 'tata power', 'adani', 'mahavitaran',
       'water', 'gas', 'mahanagar gas', 'indane', 'bharatgas', 'hp gas',
-      'broadband', 'jio', 'airtel', 'vi ', 'vodafone', 'bsnl', 'act fibernet',
+      'broadband', 'jio', 'airtel', 'vi prepaid', 'vi postpaid', 'vodafone idea', 'vodafone', 'bsnl', 'act fibernet',
       'recharge', 'dth', 'tata play', 'postpaid', 'prepaid', 'rent', 'maintenance',
       'insurance', 'lic', 'emi', 'credit card bill', 'utility', 'billpay',
     ],

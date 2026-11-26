@@ -102,14 +102,14 @@ async function ingestNotification(req, res, next) {
       type: d.type,
     });
 
-    // Deduplicate companion notifications from bank app + UPI app (e.g. Kotak Bank + GPay) within +/- 3 minutes
+    // Deduplicate companion notifications from bank app + UPI app (e.g. Kotak Bank + GPay) within +/- 5 minutes
     const companionRes = await query(
       `SELECT * FROM transactions
        WHERE user_id = $1
          AND source = 'notification'
          AND type = $2
          AND amount = $3
-         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 180
+         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 300
        ORDER BY id DESC
        LIMIT 1`,
       [userId, d.type, d.amount, d.transactionDate]
@@ -133,6 +133,9 @@ async function ingestNotification(req, res, next) {
         d.counterparty && d.counterparty.length > (existing.counterparty || '').length
           ? d.counterparty
           : existing.counterparty;
+      const nextDescription = nextCounterparty
+        ? `${existing.type === 'debit' ? 'Paid to' : 'Received from'} ${nextCounterparty}`
+        : existing.description;
 
       await query(
         `UPDATE transactions
@@ -142,9 +145,19 @@ async function ingestNotification(req, res, next) {
              upi_reference = $4,
              payment_app = $5,
              counterparty = $6,
+             description = $7,
              updated_at = NOW()
-         WHERE id = $7`,
-        [nextBankId, nextBankName, nextMasked, nextUpiRef, nextPaymentApp, nextCounterparty, existing.id]
+         WHERE id = $8`,
+        [
+          nextBankId,
+          nextBankName,
+          nextMasked,
+          nextUpiRef,
+          nextPaymentApp,
+          nextCounterparty,
+          nextDescription,
+          existing.id,
+        ]
       );
 
       await logNotification({

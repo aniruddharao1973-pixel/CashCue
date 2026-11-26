@@ -1,5 +1,15 @@
 const { query } = require('../config/db');
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeyword(haystack, keyword) {
+  const escaped = escapeRegExp(keyword);
+  const regex = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i');
+  return regex.test(haystack);
+}
+
 async function detectCategory(userId, { counterparty = '', description = '', rawNotification = '', type = 'debit' }) {
   const { rows: categories } = await query(
     'SELECT id, name, keywords, is_default FROM categories WHERE user_id = $1 ORDER BY is_default ASC, id ASC',
@@ -15,7 +25,7 @@ async function detectCategory(userId, { counterparty = '', description = '', raw
     const keywords = Array.isArray(cat.keywords) ? cat.keywords : [];
     for (const kw of keywords) {
       const normalizedKw = String(kw || '').trim().toLowerCase();
-      if (normalizedKw && haystack.includes(normalizedKw)) {
+      if (normalizedKw && matchesKeyword(haystack, normalizedKw)) {
         return cat.id;
       }
     }

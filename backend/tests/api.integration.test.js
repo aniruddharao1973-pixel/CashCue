@@ -147,6 +147,40 @@ test('Ingests valid debit & credit notifications, ignores OTP & duplicates', asy
   await request(app)
     .delete(`/api/transactions/${kotakRes.body.transaction.id}`)
     .set('Authorization', `Bearer ${token}`);
+
+  // Reverse companion order: GPay arrives first, then Kotak Bank arrives second (e.g. VAIBHAV VINOD ₹1 credit)
+  const gpayFirstRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'GPay - VAIBHAV VINOD paid you ₹1.00',
+      body: 'Tap to view.',
+      packageName: 'com.google.android.apps.nbu.paisa.user',
+    });
+  assert.equal(gpayFirstRes.status, 201);
+  assert.equal(gpayFirstRes.body.transaction.type, 'credit');
+  assert.equal(gpayFirstRes.body.transaction.counterparty, 'VAIBHAV VINOD');
+  assert.notEqual(gpayFirstRes.body.transaction.categoryName, 'Bills & Utilities');
+
+  const kotakSecondRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹1 received from VAIBHAV VINOD',
+      body: 'Amount credited to XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+    });
+  assert.equal(kotakSecondRes.status, 200);
+  assert.equal(kotakSecondRes.body.processed, false);
+  assert.equal(kotakSecondRes.body.status, 'duplicate');
+  assert.equal(kotakSecondRes.body.transaction.bankName, 'Kotak Mahindra Bank');
+  assert.equal(kotakSecondRes.body.transaction.accountNumberMasked, 'XXXX6272');
+  assert.equal(kotakSecondRes.body.transaction.paymentApp, 'Google Pay');
+  assert.equal(kotakSecondRes.body.transaction.counterparty, 'VAIBHAV VINOD');
+
+  await request(app)
+    .delete(`/api/transactions/${gpayFirstRes.body.transaction.id}`)
+    .set('Authorization', `Bearer ${token}`);
 });
 
 test('Bank tracking toggle blocks incoming notifications when disabled', async () => {
