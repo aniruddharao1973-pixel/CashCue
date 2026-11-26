@@ -4,15 +4,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -23,10 +29,16 @@ import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.DashboardSummary
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
+import com.cashcue.app.ui.components.AnimatedProgressBar
+import com.cashcue.app.ui.components.AvatarCircle
+import com.cashcue.app.ui.components.DashboardSkeleton
+import com.cashcue.app.ui.components.EmptyStateCard
+import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.shortDate
-import com.cashcue.app.ui.theme.CreditGreen
-import com.cashcue.app.ui.theme.DebitRed
+import com.cashcue.app.ui.theme.CreditGreenBright
+import com.cashcue.app.ui.theme.DebitRedBright
+import com.cashcue.app.ui.theme.HeroGradient
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,7 +85,16 @@ fun DashboardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("CashCue Dashboard", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text("CashCue", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "Smart Payment Tracker",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
                 actions = {
                     IconButton(onClick = onOpenCategories) {
                         Icon(Icons.Filled.Category, contentDescription = "Categories")
@@ -86,8 +107,8 @@ fun DashboardScreen(
         }
     ) { padding ->
         if (loading && summary == null) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                DashboardSkeleton()
             }
             return@Scaffold
         }
@@ -100,100 +121,188 @@ fun DashboardScreen(
         ) {
             if (error != null) {
                 item {
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        Text(
+                            error!!,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             }
 
             if (data != null) {
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard("Total Income", formatInr(data.totalIncome), CreditGreen, Modifier.weight(1f))
-                        KpiCard("Total Expenses", formatInr(data.totalExpenses), DebitRed, Modifier.weight(1f))
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard("Today's Income", formatInr(data.todayIncome), CreditGreen, Modifier.weight(1f))
-                        KpiCard("Today's Expenses", formatInr(data.todayExpenses), DebitRed, Modifier.weight(1f))
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard("Monthly Income", formatInr(data.monthlyIncome), CreditGreen, Modifier.weight(1f))
-                        KpiCard("Monthly Expenses", formatInr(data.monthlyExpenses), DebitRed, Modifier.weight(1f))
-                    }
-                }
-
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Income vs Expense (Last 6 Months)", fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(10.dp))
-                            val maxVal = (data.monthlyChart.maxOfOrNull { maxOf(it.income, it.expense) } ?: 1.0).coerceAtLeast(1.0)
-                            data.monthlyChart.forEach { point ->
-                                Text(
-                                    text = "${point.label}: In ${formatInr(point.income)} | Out ${formatInr(point.expense)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(HeroGradient)
+                            .padding(20.dp)
+                    ) {
+                        Column {
+                            Text(
+                                "NET TRACKED BALANCE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                formatInr(data.netBalance),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Box(
-                                    Modifier
-                                        .fillMaxWidth((point.income / maxVal).toFloat().coerceIn(0.02f, 1f))
-                                        .height(6.dp)
-                                        .background(CreditGreen, RoundedCornerShape(3.dp))
-                                )
-                                Spacer(Modifier.height(3.dp))
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .padding(10.dp)
+                                ) {
+                                    Column {
+                                        Text("Total Income", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
+                                        Text("+${formatInr(data.totalIncome)}", color = Color(0xFF6EE7B7), fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Box(
-                                    Modifier
-                                        .fillMaxWidth((point.expense / maxVal).toFloat().coerceIn(0.02f, 1f))
-                                        .height(6.dp)
-                                        .background(DebitRed, RoundedCornerShape(3.dp))
-                                )
-                                Spacer(Modifier.height(8.dp))
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .padding(10.dp)
+                                ) {
+                                    Column {
+                                        Text("Total Expenses", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
+                                        Text("-${formatInr(data.totalExpenses)}", color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 item {
-                    Text("Recent Transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiCard("Today's Income", formatInr(data.todayIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
+                        KpiCard("Today's Expenses", formatInr(data.todayExpenses), DebitRedBright, Icons.Filled.TrendingDown, Modifier.weight(1f))
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiCard("Monthly Income", formatInr(data.monthlyIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
+                        KpiCard("Monthly Expenses", formatInr(data.monthlyExpenses), DebitRedBright, Icons.Filled.TrendingDown, Modifier.weight(1f))
+                    }
                 }
 
-                if (data.recentTransactions.isEmpty()) {
-                    item {
-                        Text("No transactions yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    items(data.recentTransactions) { tx ->
-                        Card(
-                            onClick = { onOpenTransaction(tx.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
                             Row(
-                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                                Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Text("Income vs Expense", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Last 6 Months", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            val maxVal = (data.monthlyChart.maxOfOrNull { maxOf(it.income, it.expense) } ?: 1.0).coerceAtLeast(1.0)
+                            data.monthlyChart.forEach { point ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(point.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = tx.counterparty.ifBlank { tx.bankName },
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "${tx.bankName} ${tx.accountNumberMasked} • ${tx.categoryName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = shortDate(tx.transactionDate),
+                                        "+${formatInr(point.income)}  /  -${formatInr(point.expense)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Spacer(Modifier.height(5.dp))
+                                AnimatedProgressBar(
+                                    fraction = (point.income / maxVal).toFloat(),
+                                    color = CreditGreenBright,
+                                    height = 6.dp
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                AnimatedProgressBar(
+                                    fraction = (point.expense / maxVal).toFloat(),
+                                    color = DebitRedBright,
+                                    height = 6.dp
+                                )
+                                Spacer(Modifier.height(10.dp))
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        "Recent Transactions",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                if (data.recentTransactions.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Filled.AccountBalanceWallet,
+                            title = "No transactions yet",
+                            subtitle = "Make a UPI payment or add a manual entry to get started."
+                        )
+                    }
+                } else {
+                    items(data.recentTransactions) { tx ->
+                        val isCredit = tx.type == "credit"
+                        Card(
+                            onClick = { onOpenTransaction(tx.id) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AvatarCircle(name = tx.counterparty.ifBlank { tx.bankName }, isCredit = isCredit)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = tx.counterparty.ifBlank { tx.bankName },
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "${tx.bankName} ${tx.accountNumberMasked}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        StatusPill(
+                                            text = tx.categoryName,
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = shortDate(tx.transactionDate),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = "${if (tx.type == "credit") "+" else "-"}${formatInr(tx.amount)}",
-                                    color = if (tx.type == "credit") CreditGreen else DebitRed,
-                                    fontWeight = FontWeight.Bold
+                                    text = "${if (isCredit) "+" else "-"}${formatInr(tx.amount)}",
+                                    color = if (isCredit) CreditGreenBright else DebitRedBright,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
@@ -205,12 +314,36 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun KpiCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+private fun KpiCard(
+    title: String,
+    value: String,
+    color: Color,
+    icon: ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(color.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = color)
         }
     }
 }

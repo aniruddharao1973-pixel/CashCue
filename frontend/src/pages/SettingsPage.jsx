@@ -1,14 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Download, Fingerprint, Lock, Shield, Upload, User } from 'lucide-react';
+import {
+  Bell,
+  Download,
+  Fingerprint,
+  Lock,
+  Moon,
+  Palette,
+  Shield,
+  Sun,
+  Upload,
+  User,
+} from 'lucide-react';
 import { notificationApi, settingsApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { downloadBlob, formatDateTime } from '../utils/format';
 import NotificationSimulatorModal from '../components/NotificationSimulatorModal';
 
 export default function SettingsPage() {
   const { user, updateUserState, lockApp } = useAuth();
   const { theme, setTheme } = useTheme();
+  const toast = useToast();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
@@ -21,9 +34,6 @@ export default function SettingsPage() {
   const [pinInput, setPinInput] = useState('');
   const [logs, setLogs] = useState([]);
   const [simOpen, setSimOpen] = useState(false);
-
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
 
   useEffect(() => {
     settingsApi
@@ -46,20 +56,14 @@ export default function SettingsPage() {
       .catch(() => {});
   }, []);
 
-  const flash = (msg) => {
-    setError('');
-    setMessage(msg);
-    setTimeout(() => setMessage(''), 3500);
-  };
-
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     try {
       const res = await settingsApi.updateProfile({ fullName, phone });
       updateUserState(res.settings);
-      flash('Profile updated successfully.');
+      toast.success('Profile updated successfully');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to update profile');
+      toast.error(err.response?.data?.error || 'Failed to update profile');
     }
   };
 
@@ -68,9 +72,9 @@ export default function SettingsPage() {
       const res = await settingsApi.updatePreferences(patch);
       updateUserState(res.settings);
       if (patch.theme) setTheme(patch.theme);
-      flash('Preferences saved.');
+      toast.success('Preferences saved');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to save preferences');
+      toast.error(err.response?.data?.error || 'Failed to save preferences');
     }
   };
 
@@ -81,9 +85,9 @@ export default function SettingsPage() {
       setPinEnabled(true);
       setPinInput('');
       updateUserState(res.settings);
-      flash('App PIN Lock enabled.');
+      toast.success('App PIN Lock enabled');
     } catch (err) {
-      setError(err.response?.data?.error || 'PIN must be 4 to 6 digits');
+      toast.error(err.response?.data?.error || 'PIN must be 4 to 6 digits');
     }
   };
 
@@ -92,9 +96,9 @@ export default function SettingsPage() {
       const res = await settingsApi.updatePin({ enabled: false });
       setPinEnabled(false);
       updateUserState(res.settings);
-      flash('App PIN Lock disabled.');
+      toast.info('App PIN Lock disabled');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to disable PIN');
+      toast.error(err.response?.data?.error || 'Failed to disable PIN');
     }
   };
 
@@ -103,9 +107,9 @@ export default function SettingsPage() {
       const data = await settingsApi.backup();
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       downloadBlob(blob, `cashcue-backup-${new Date().toISOString().slice(0, 10)}.json`);
-      flash('Backup downloaded.');
+      toast.success('Backup JSON downloaded');
     } catch {
-      setError('Failed to generate backup');
+      toast.error('Failed to generate backup');
     }
   };
 
@@ -116,9 +120,9 @@ export default function SettingsPage() {
       const text = await file.text();
       const json = JSON.parse(text);
       const res = await settingsApi.restore(json);
-      flash(`Restore complete: ${res.restoredTransactions} new transactions imported.`);
+      toast.success(`Restore complete: ${res.restoredTransactions} new transactions imported`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Invalid backup file');
+      toast.error(err.response?.data?.error || 'Invalid backup file');
     } finally {
       e.target.value = '';
     }
@@ -133,20 +137,19 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Settings &amp; Security</h1>
-          <p className="page-subtitle">Profile, PIN lock, biometric authentication, theme, notifications, and backups</p>
+          <p className="page-subtitle">Profile, PIN &amp; biometric security, appearance, notifications, and backups</p>
         </div>
       </div>
 
-      {message && <div className="alert alert-success">{message}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="grid-2" style={{ marginBottom: 18 }}>
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <User size={18} />
+      <div className="grid-2" style={{ marginBottom: 20 }}>
+        <div className="card animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <User size={18} />
+            </div>
             <h3 style={{ margin: 0 }}>User Profile</h3>
           </div>
           <form onSubmit={handleSaveProfile}>
@@ -173,22 +176,29 @@ export default function SettingsPage() {
           </form>
         </div>
 
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <Shield size={18} />
-            <h3 style={{ margin: 0 }}>Security (App PIN &amp; Biometric)</h3>
+        <div className="card animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="kpi-icon-box" style={{ background: 'var(--credit-soft)', color: 'var(--credit)' }}>
+                <Shield size={18} />
+              </div>
+              <h3 style={{ margin: 0 }}>Security</h3>
+            </div>
+            <span className={`badge ${pinEnabled ? 'badge-credit' : 'badge-neutral'}`}>
+              PIN: {pinEnabled ? 'Active' : 'Off'}
+            </span>
           </div>
 
-          <form onSubmit={handleSavePin} style={{ marginBottom: 16 }}>
+          <form onSubmit={handleSavePin} style={{ marginBottom: 14 }}>
             <div className="field">
-              <label>App PIN Lock ({pinEnabled ? 'Active' : 'Off'})</label>
+              <label>App PIN Lock (4–6 digits)</label>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   type="password"
                   inputMode="numeric"
                   maxLength={6}
-                  className="input"
-                  placeholder="Enter 4-6 digit PIN"
+                  className="input mono"
+                  placeholder="Enter 4–6 digit PIN"
                   value={pinInput}
                   onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
                   required
@@ -221,12 +231,12 @@ export default function SettingsPage() {
               borderTop: '1px solid var(--border)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Fingerprint size={18} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Fingerprint size={19} style={{ color: 'var(--primary)' }} />
               <div>
-                <div style={{ fontWeight: 600 }}>Biometric Authentication</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Used on Android devices with fingerprint / face unlock
+                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Biometric Authentication</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Fingerprint / Face unlock on Android devices
                 </div>
               </div>
             </div>
@@ -245,9 +255,15 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="grid-2" style={{ marginBottom: 18 }}>
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Currency &amp; Theme</h3>
+      <div className="grid-2" style={{ marginBottom: 20 }}>
+        <div className="card animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <Palette size={18} />
+            </div>
+            <h3 style={{ margin: 0 }}>Currency &amp; Appearance</h3>
+          </div>
+
           <div className="field">
             <label>Currency</label>
             <select
@@ -261,28 +277,46 @@ export default function SettingsPage() {
               <option value="INR">INR (₹) — Indian Rupee</option>
             </select>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-            <div>
-              <div style={{ fontWeight: 600 }}>Dark Theme</div>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Switch between Light and Dark appearance
-              </div>
-            </div>
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={theme === 'dark'}
-                onChange={(e) => handleUpdatePreferences({ theme: e.target.checked ? 'dark' : 'light' })}
-              />
-              <span className="slider" />
-            </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => handleUpdatePreferences({ theme: 'light' })}
+              style={{
+                borderColor: theme === 'light' ? 'var(--primary)' : 'var(--border)',
+                background: theme === 'light' ? 'var(--primary-soft)' : 'var(--surface-alt)',
+                color: theme === 'light' ? 'var(--primary)' : 'var(--text)',
+              }}
+            >
+              <Sun size={16} />
+              <span>Light Mode</span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => handleUpdatePreferences({ theme: 'dark' })}
+              style={{
+                borderColor: theme === 'dark' ? 'var(--primary)' : 'var(--border)',
+                background: theme === 'dark' ? 'var(--primary-soft)' : 'var(--surface-alt)',
+                color: theme === 'dark' ? 'var(--primary)' : 'var(--text)',
+              }}
+            >
+              <Moon size={16} />
+              <span>Dark Mode</span>
+            </button>
           </div>
         </div>
 
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Backup &amp; Restore</h3>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-            Export all transactions, bank accounts, and custom categories as JSON, or restore from a previous CashCue backup.
+        <div className="card animate-in">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <div className="kpi-icon-box" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
+              <Download size={18} />
+            </div>
+            <h3 style={{ margin: 0 }}>Backup &amp; Restore</h3>
+          </div>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 0 }}>
+            Download your complete CashCue ledger as JSON or restore a previous backup cleanly without duplicates.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-primary" onClick={handleBackup}>
@@ -298,15 +332,31 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bell size={18} />
-            <h3 style={{ margin: 0 }}>Notification Access &amp; Recent Detection Logs</h3>
+      <div className="card animate-in">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <Bell size={18} />
+            </div>
+            <div>
+              <h3 style={{ margin: 0 }}>Notification Access &amp; Detection Logs</h3>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Live audit trail of processed, merged, and ignored notifications
+              </div>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.86rem' }}>
-              <span>Android Access Active</span>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', fontWeight: 600 }}>
+              <span>Android Access</span>
               <span className="switch">
                 <input
                   type="checkbox"
@@ -320,14 +370,14 @@ export default function SettingsPage() {
               </span>
             </label>
             <button className="btn btn-sm btn-primary" onClick={() => setSimOpen(true)}>
-              Test Bank Notification
+              Test Notification
             </button>
           </div>
         </div>
 
         {logs.length === 0 ? (
           <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-            No bank notification events recorded yet. Use the CashCue Android app with Notification Access enabled or click &quot;Test Bank Notification&quot;.
+            No bank notification events recorded yet. Enable Notification Access on Android or click &quot;Test Notification&quot;.
           </p>
         ) : (
           <div className="table-wrap">
@@ -344,19 +394,25 @@ export default function SettingsPage() {
               <tbody>
                 {logs.slice(0, 15).map((log) => (
                   <tr key={log.id}>
-                    <td style={{ whiteSpace: 'nowrap', fontSize: '0.82rem' }}>{formatDateTime(log.receivedAt)}</td>
+                    <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      {formatDateTime(log.receivedAt)}
+                    </td>
                     <td style={{ fontWeight: 600 }}>{log.title || '-'}</td>
-                    <td style={{ fontSize: '0.84rem', maxWidth: 360 }}>{log.body}</td>
+                    <td style={{ fontSize: '0.83rem', maxWidth: 340 }}>{log.body}</td>
                     <td>
                       <span
                         className={`badge ${
-                          log.status === 'processed' ? 'badge-credit' : 'badge-neutral'
+                          log.status === 'processed'
+                            ? 'badge-credit'
+                            : log.status === 'ignored'
+                              ? 'badge-debit'
+                              : 'badge-neutral'
                         }`}
                       >
                         {log.status}
                       </span>
                     </td>
-                    <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{log.reason}</td>
+                    <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{log.reason}</td>
                   </tr>
                 ))}
               </tbody>

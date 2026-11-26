@@ -1,29 +1,37 @@
 import React, { useState } from 'react';
-import { Bell, X } from 'lucide-react';
+import { BellRing, Sparkles, X } from 'lucide-react';
 import { notificationApi } from '../api/client';
+import { useToast } from '../context/ToastContext';
 
 const SAMPLE_NOTIFICATIONS = [
   {
-    label: 'HDFC Debit (Swiggy)',
-    title: 'HDFC Bank',
-    packageName: 'com.google.android.apps.nbu.paisa.user',
-    body: 'Amt Sent Rs.480.00 From HDFC Bank A/C *1234 To SWIGGY on 26-11-26 Ref 432198765411',
+    label: 'Kotak Debit (UPI)',
+    title: 'Kotak Bank - ₹450 sent to SWIGGY',
+    packageName: 'com.msf.kbank.mobile',
+    body: 'Amount debited from XX6272. Check out details.',
   },
   {
-    label: 'SBI Credit (Salary/NEFT)',
+    label: 'GPay Credit (Paid You)',
+    title: 'GPay - VAIBHAV VINOD paid you ₹2,500.00',
+    packageName: 'com.google.android.apps.nbu.paisa.user',
+    body: 'Tap to view.',
+  },
+  {
+    label: 'SBI Credit (Salary)',
     title: 'SBI Alert',
     packageName: 'com.android.mms',
     body: 'Dear Customer, Your A/c X5678 is credited by INR 35,000.00 from ACME CORP Ref No UTR9988112233',
   },
   {
-    label: 'OTP Alert (Should Ignore)',
-    title: 'ICICI Bank',
+    label: 'OTP Alert (Ignored)',
+    title: 'HDFC Bank',
     packageName: 'com.android.mms',
-    body: '654321 is your OTP for transaction of Rs.1999 on ICICI Card XX9012. Do not share.',
+    body: '654321 is your OTP for transaction of Rs.1999 on HDFC Card XX9012. Do not share.',
   },
 ];
 
 export default function NotificationSimulatorModal({ open, onClose, onIngested }) {
+  const toast = useToast();
   const [title, setTitle] = useState(SAMPLE_NOTIFICATIONS[0].title);
   const [packageName, setPackageName] = useState(SAMPLE_NOTIFICATIONS[0].packageName);
   const [body, setBody] = useState(SAMPLE_NOTIFICATIONS[0].body);
@@ -39,15 +47,16 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
     try {
       const res = await notificationApi.ingest({ title, body, packageName });
       setResult(res);
-      if (res.processed && onIngested) {
-        onIngested(res);
+      if (res.processed) {
+        toast.success(`Recorded ${res.transaction.type} of ₹${res.transaction.amount}`);
+        if (onIngested) onIngested(res);
+      } else {
+        toast.info(`Notification ${res.status}: ${res.reason}`);
       }
     } catch (err) {
-      setResult({
-        processed: false,
-        status: 'error',
-        reason: err.response?.data?.error || 'Failed to process notification',
-      });
+      const reason = err.response?.data?.error || 'Failed to process notification';
+      setResult({ processed: false, status: 'error', reason });
+      toast.error(reason);
     } finally {
       setSubmitting(false);
     }
@@ -57,20 +66,23 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
     <div className="modal-backdrop">
       <div className="modal-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bell size={18} />
-            <h3 style={{ margin: 0 }}>Simulate Bank Notification</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <BellRing size={18} />
+            </div>
+            <div>
+              <h3 style={{ margin: 0 }}>Simulate Bank Notification</h3>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Test automatic debit/credit extraction &amp; noise filtering
+              </div>
+            </div>
           </div>
           <button className="btn btn-sm" onClick={onClose}>
             <X size={16} />
           </button>
         </div>
 
-        <p style={{ marginTop: 0, color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-          Test CashCue&apos;s automatic debit/credit parser and non-transaction ignore filter.
-        </p>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 14 }}>
           {SAMPLE_NOTIFICATIONS.map((s) => (
             <button
               key={s.label}
@@ -83,7 +95,8 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
                 setResult(null);
               }}
             >
-              {s.label}
+              <Sparkles size={13} />
+              <span>{s.label}</span>
             </button>
           ))}
         </div>
@@ -95,7 +108,7 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
           </div>
           <div className="field">
             <label>App Package Name</label>
-            <input className="input" value={packageName} onChange={(e) => setPackageName(e.target.value)} />
+            <input className="input mono" value={packageName} onChange={(e) => setPackageName(e.target.value)} />
           </div>
           <div className="field">
             <label>Notification Text</label>
@@ -107,10 +120,10 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
               <strong>Status: {result.status}</strong>
               {result.reason ? ` — ${result.reason}` : ''}
               {result.transaction && (
-                <div style={{ marginTop: 6, fontSize: '0.85rem' }}>
-                  Detected {result.transaction.type.toUpperCase()} of ₹{result.transaction.amount} |{' '}
-                  {result.transaction.bankName} ({result.transaction.accountNumberMasked || 'N/A'}) | Category:{' '}
-                  {result.transaction.categoryName}
+                <div style={{ marginTop: 6, fontSize: '0.84rem' }}>
+                  Detected <strong>{result.transaction.type.toUpperCase()}</strong> of ₹{result.transaction.amount} •{' '}
+                  {result.transaction.bankName} ({result.transaction.accountNumberMasked || 'N/A'}) • Category:{' '}
+                  <strong>{result.transaction.categoryName}</strong>
                 </div>
               )}
             </div>
@@ -121,7 +134,7 @@ export default function NotificationSimulatorModal({ open, onClose, onIngested }
               Close
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Processing...' : 'Send to Parser'}
+              {submitting ? 'Processing...' : 'Run Parser & Sync'}
             </button>
           </div>
         </form>

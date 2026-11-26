@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import { settingsApi } from '../api/client';
+import AvatarBadge from './AvatarBadge';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -31,12 +33,17 @@ const navItems = [
 export default function Layout() {
   const { user, logout, lockApp, updateUserState } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const toast = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const currentNav = navItems.find((item) => location.pathname.startsWith(item.to));
 
   const handleToggleTheme = async () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     toggleTheme();
+    toast.info(`Switched to ${nextTheme} theme`);
     try {
       const res = await settingsApi.updatePreferences({ theme: nextTheme });
       if (res.settings) updateUserState(res.settings);
@@ -47,18 +54,29 @@ export default function Layout() {
 
   const handleLogout = () => {
     logout();
+    toast.info('Signed out of CashCue');
     navigate('/auth');
   };
 
   return (
     <div className="app-shell">
+      <div
+        className={`sidebar-backdrop ${sidebarOpen ? 'open' : ''}`}
+        onClick={() => setSidebarOpen(false)}
+      />
+
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
             <div className="brand-icon">
               <Wallet size={20} />
             </div>
-            <span>CashCue</span>
+            <div>
+              <div>CashCue</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                SMART TRACKER
+              </div>
+            </div>
           </div>
           <button
             className="btn btn-sm mobile-menu-btn"
@@ -86,10 +104,41 @@ export default function Layout() {
           })}
         </nav>
 
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-          <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{user?.fullName}</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 10 }}>
-            {user?.email}
+        <div
+          style={{
+            borderTop: '1px solid var(--border)',
+            paddingTop: 14,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <AvatarBadge name={user?.fullName || user?.email || 'CC'} />
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {user?.fullName}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.76rem',
+                  color: 'var(--text-muted)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {user?.email}
+              </div>
+            </div>
           </div>
           <button className="btn" style={{ width: '100%' }} onClick={handleLogout}>
             <LogOut size={16} />
@@ -100,7 +149,7 @@ export default function Layout() {
 
       <div className="main-area">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <button
               className="btn btn-sm mobile-menu-btn"
               onClick={() => setSidebarOpen(true)}
@@ -108,13 +157,22 @@ export default function Layout() {
             >
               <Menu size={18} />
             </button>
-            <span style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              Payment Tracking &amp; Notifications
-            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+                {currentNav?.label || 'Transaction Details'}
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Real-time Bank &amp; UPI Sync
+              </div>
+            </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="badge badge-primary">{user?.currency || 'INR'}</span>
+            <span className="status-pill" title="Connected to CashCue API">
+              <span className="status-dot" />
+              <span>Live Sync</span>
+            </span>
+            <span className="badge badge-primary mono">{user?.currency || 'INR'}</span>
             {user?.pinEnabled && (
               <button className="btn btn-sm" onClick={lockApp} title="Lock App">
                 <Lock size={15} />

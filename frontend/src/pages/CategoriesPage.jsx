@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Edit2, Plus, Tag, Trash2, X } from 'lucide-react';
 import { categoryApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/format';
+import { CardSkeleton } from '../components/Skeleton';
 
 export default function CategoriesPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const currency = user?.currency || 'INR';
 
   const [categories, setCategories] = useState([]);
@@ -13,7 +16,7 @@ export default function CategoriesPage() {
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ name: '', color: '#6366f1', icon: 'tag', keywords: '' });
+  const [form, setForm] = useState({ name: '', color: '#4f46e5', icon: 'tag', keywords: '' });
 
   const loadCategories = useCallback(async () => {
     setLoading(true);
@@ -42,7 +45,7 @@ export default function CategoriesPage() {
             icon: cat.icon || 'tag',
             keywords: (cat.keywords || []).join(', '),
           }
-        : { name: '', color: '#6366f1', icon: 'tag', keywords: '' }
+        : { name: '', color: '#4f46e5', icon: 'tag', keywords: '' }
     );
     setModalOpen(true);
   };
@@ -53,13 +56,17 @@ export default function CategoriesPage() {
     try {
       if (editing) {
         await categoryApi.update(editing.id, form);
+        toast.success('Category updated');
       } else {
         await categoryApi.create(form);
+        toast.success('Custom category added');
       }
       setModalOpen(false);
       loadCategories();
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not save category');
+      const msg = err.response?.data?.error || 'Could not save category';
+      setError(msg);
+      toast.error(msg);
     }
   };
 
@@ -67,19 +74,24 @@ export default function CategoriesPage() {
     if (!window.confirm(`Delete custom category "${cat.name}"?`)) return;
     try {
       await categoryApi.remove(cat.id);
+      toast.success(`Deleted "${cat.name}"`);
       loadCategories();
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not delete category');
+      const msg = err.response?.data?.error || 'Could not delete category';
+      setError(msg);
+      toast.error(msg);
     }
   };
 
+  const maxSpend = Math.max(1, ...categories.map((c) => Number(c.totalAmount || 0)));
+
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Expense Categories</h1>
           <p className="page-subtitle">
-            10 default categories plus custom categories with automatic keyword detection
+            10 smart categories plus custom keyword rules for automatic tagging
           </p>
         </div>
         <button className="btn btn-primary" onClick={() => openModal(null)}>
@@ -91,57 +103,84 @@ export default function CategoriesPage() {
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
-        <div className="card">Loading categories...</div>
+        <CardSkeleton count={6} />
       ) : (
         <div className="grid-3">
-          {categories.map((cat) => (
-            <div className="card" key={cat.id}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 10,
-                      background: `${cat.color}22`,
-                      color: cat.color,
-                      display: 'grid',
-                      placeItems: 'center',
-                    }}
-                  >
-                    <Tag size={18} />
+          {categories.map((cat, idx) => {
+            const pct = Math.min(100, Math.round((Number(cat.totalAmount || 0) / maxSpend) * 100));
+            return (
+              <div
+                className={`card card-interactive animate-in stagger-${(idx % 6) + 1}`}
+                key={cat.id}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                    <div
+                      className="kpi-icon-box"
+                      style={{
+                        background: `${cat.color}22`,
+                        color: cat.color,
+                      }}
+                    >
+                      <Tag size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700 }}>{cat.name}</div>
+                      <span className="badge badge-neutral" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
+                        {cat.isDefault ? 'Default' : 'Custom'}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{cat.name}</div>
-                    <span className="badge badge-neutral" style={{ fontSize: '0.7rem' }}>
-                      {cat.isDefault ? 'Default' : 'Custom'}
-                    </span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button className="btn btn-sm" onClick={() => openModal(cat)} title="Edit">
+                      <Edit2 size={13} />
+                    </button>
+                    {!cat.isDefault && (
+                      <button className="btn btn-sm btn-danger" onClick={() => handleDelete(cat)} title="Delete">
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn btn-sm" onClick={() => openModal(cat)} title="Edit">
-                    <Edit2 size={14} />
-                  </button>
-                  {!cat.isDefault && (
-                    <button className="btn btn-sm btn-danger" onClick={() => handleDelete(cat)} title="Delete">
-                      <Trash2 size={14} />
-                    </button>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', marginBottom: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {cat.transactionCount} txn{cat.transactionCount === 1 ? '' : 's'}
+                  </span>
+                  <strong className="tabular">{formatCurrency(cat.totalAmount, currency)}</strong>
+                </div>
+
+                <div className="progress-track" style={{ marginBottom: 12 }}>
+                  <div className="progress-fill" style={{ width: `${pct}%`, background: cat.color }} />
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {(cat.keywords || []).length === 0 ? (
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      Fallback category
+                    </span>
+                  ) : (
+                    <>
+                      {cat.keywords.slice(0, 5).map((kw) => (
+                        <span
+                          key={kw}
+                          className="badge badge-neutral"
+                          style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                        >
+                          {kw}
+                        </span>
+                      ))}
+                      {cat.keywords.length > 5 && (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', alignSelf: 'center' }}>
+                          +{cat.keywords.length - 5} more
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', marginBottom: 10 }}>
-                <span style={{ color: 'var(--text-muted)' }}>{cat.transactionCount} transactions</span>
-                <strong>{formatCurrency(cat.totalAmount, currency)}</strong>
-              </div>
-
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                <strong>Auto-detect keywords:</strong>{' '}
-                {cat.keywords?.length ? cat.keywords.slice(0, 6).join(', ') : 'None (fallback)'}
-                {cat.keywords?.length > 6 ? ` +${cat.keywords.length - 6} more` : ''}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

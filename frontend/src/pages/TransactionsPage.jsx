@@ -1,13 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Edit2, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Edit2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { bankApi, categoryApi, transactionApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDateTime } from '../utils/format';
 import TransactionModal from '../components/TransactionModal';
+import AvatarBadge from '../components/AvatarBadge';
+import EmptyState from '../components/EmptyState';
+import { TableSkeleton } from '../components/Skeleton';
 
 export default function TransactionsPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const currency = user?.currency || 'INR';
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,9 +79,12 @@ export default function TransactionsPage() {
     if (!window.confirm('Delete this transaction?')) return;
     try {
       await transactionApi.remove(id);
+      toast.success('Transaction deleted');
       loadTransactions();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to delete transaction');
+      const msg = err.response?.data?.error || 'Failed to delete transaction';
+      setError(msg);
+      toast.error(msg);
     }
   };
 
@@ -92,13 +100,20 @@ export default function TransactionsPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Transactions</h1>
-          <p className="page-subtitle">
-            Credits: <strong className="text-credit">{formatCurrency(totals.credit, currency)}</strong> |
-            Debits: <strong className="text-debit">{formatCurrency(totals.debit, currency)}</strong>
-          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+            <span className="badge badge-credit tabular">
+              Credits: {formatCurrency(totals.credit, currency)}
+            </span>
+            <span className="badge badge-debit tabular">
+              Debits: {formatCurrency(totals.debit, currency)}
+            </span>
+            <span className="badge badge-neutral tabular">
+              Showing {transactions.length} record{transactions.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
         <button
           className="btn btn-primary"
@@ -112,8 +127,8 @@ export default function TransactionsPage() {
         </button>
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+      <div className="card animate-in" style={{ marginBottom: 18 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 14 }}>
           <div className="tabs">
             {['all', 'credit', 'debit'].map((t) => (
               <button
@@ -121,19 +136,19 @@ export default function TransactionsPage() {
                 className={`tab-btn ${type === t ? 'active' : ''}`}
                 onClick={() => setType(t)}
               >
-                {t === 'all' ? 'All' : t === 'credit' ? 'Credit' : 'Debit'}
+                {t === 'all' ? 'All' : t === 'credit' ? 'Credits' : 'Debits'}
               </button>
             ))}
           </div>
 
-          <div style={{ position: 'relative', flex: '1 1 220px' }}>
+          <div style={{ position: 'relative', flex: '1 1 240px' }}>
             <Search
               size={16}
-              style={{ position: 'absolute', left: 11, top: 12, color: 'var(--text-muted)' }}
+              style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
             />
             <input
               className="input"
-              style={{ paddingLeft: 34 }}
+              style={{ paddingLeft: 36 }}
               placeholder="Search merchant, bank, UPI ref..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -143,7 +158,7 @@ export default function TransactionsPage() {
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
           <div style={{ flex: '1 1 150px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>From Date</label>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>From Date</label>
             <input
               type="date"
               className="input"
@@ -152,7 +167,7 @@ export default function TransactionsPage() {
             />
           </div>
           <div style={{ flex: '1 1 150px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>To Date</label>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>To Date</label>
             <input
               type="date"
               className="input"
@@ -161,7 +176,7 @@ export default function TransactionsPage() {
             />
           </div>
           <div style={{ flex: '1 1 170px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Bank Account</label>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Bank Account</label>
             <select
               className="select"
               value={bankAccountId}
@@ -176,7 +191,7 @@ export default function TransactionsPage() {
             </select>
           </div>
           <div style={{ flex: '1 1 170px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Category</label>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Category</label>
             <select
               className="select"
               value={categoryId}
@@ -191,30 +206,34 @@ export default function TransactionsPage() {
             </select>
           </div>
           <button className="btn" onClick={clearFilters}>
-            Reset
+            <RotateCcw size={15} />
+            <span>Reset</span>
           </button>
         </div>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <div className="card">
+      <div className="card animate-in">
         {loading ? (
-          <p>Loading transactions...</p>
+          <TableSkeleton rows={6} />
         ) : transactions.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)' }}>No transactions found matching your filters.</p>
+          <EmptyState
+            icon={ArrowLeftRight}
+            title="No matching transactions"
+            subtitle="Try adjusting your date, bank, or category filters, or record a new transaction."
+          />
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Date &amp; Time</th>
-                  <th>Sender / Receiver</th>
+                  <th>Counterparty</th>
                   <th>Bank &amp; Account</th>
                   <th>Category</th>
+                  <th>Date &amp; Time</th>
                   <th>UPI Ref</th>
                   <th>Source</th>
-                  <th>Type</th>
                   <th style={{ textAlign: 'right' }}>Amount</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -226,20 +245,22 @@ export default function TransactionsPage() {
                     className="clickable"
                     onClick={() => navigate(`/transactions/${tx.id}`)}
                   >
-                    <td style={{ fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
-                      {formatDateTime(tx.transactionDate)}
-                    </td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{tx.counterparty || '-'}</div>
-                      {tx.description && (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                          {tx.description}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                        <AvatarBadge name={tx.counterparty || tx.bankName} type={tx.type} />
+                        <div>
+                          <div style={{ fontWeight: 700 }}>{tx.counterparty || tx.bankName}</div>
+                          {tx.description && (
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                              {tx.description}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td>
-                      <div>{tx.bankName}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      <div style={{ fontWeight: 600 }}>{tx.bankName}</div>
+                      <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                         {tx.accountNumberMasked || '-'}
                       </div>
                     </td>
@@ -251,7 +272,10 @@ export default function TransactionsPage() {
                         {tx.categoryName}
                       </span>
                     </td>
-                    <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                      {formatDateTime(tx.transactionDate)}
+                    </td>
+                    <td className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                       {tx.upiReference || '-'}
                     </td>
                     <td>
@@ -259,14 +283,9 @@ export default function TransactionsPage() {
                         {tx.source === 'notification' ? 'Auto' : 'Manual'}
                       </span>
                     </td>
-                    <td>
-                      <span className={`badge ${tx.type === 'credit' ? 'badge-credit' : 'badge-debit'}`}>
-                        {tx.type.toUpperCase()}
-                      </span>
-                    </td>
                     <td
-                      style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}
-                      className={tx.type === 'credit' ? 'text-credit' : 'text-debit'}
+                      style={{ textAlign: 'right', fontWeight: 800, whiteSpace: 'nowrap' }}
+                      className={`tabular ${tx.type === 'credit' ? 'text-credit' : 'text-debit'}`}
                     >
                       {tx.type === 'credit' ? '+' : '-'}
                       {formatCurrency(tx.amount, currency)}

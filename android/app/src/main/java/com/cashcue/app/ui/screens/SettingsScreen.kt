@@ -1,15 +1,24 @@
 package com.cashcue.app.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,6 +28,11 @@ import com.cashcue.app.data.model.PreferencesUpdateRequest
 import com.cashcue.app.data.model.ProfileUpdateRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
+import com.cashcue.app.ui.components.StatusPill
+import com.cashcue.app.ui.components.ToastType
+import com.cashcue.app.ui.theme.CreditGreenBright
+import com.cashcue.app.ui.theme.PrimaryIndigoBright
+import com.cashcue.app.ui.theme.WarningAmber
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,7 +41,8 @@ fun SettingsScreen(
     sessionManager: SessionManager,
     darkTheme: Boolean,
     onToggleTheme: (Boolean) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onShowToast: (String, ToastType) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -44,7 +59,6 @@ fun SettingsScreen(
     }
     var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
     var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         try {
@@ -62,7 +76,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings & Security", fontWeight = FontWeight.Bold) },
+                title = { Text("Settings & Security", fontWeight = FontWeight.ExtraBold) },
                 actions = {
                     IconButton(onClick = onLogout) {
                         Icon(Icons.Filled.Logout, contentDescription = "Sign Out")
@@ -79,66 +93,73 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (statusMessage != null) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Text(statusMessage!!, modifier = Modifier.padding(12.dp))
-                }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("User Profile", fontWeight = FontWeight.Bold)
-                    Text("Email: $email", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
+            SectionCard(title = "User Profile", icon = Icons.Filled.Person) {
+                Text("Email: $email", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
                         scope.launch {
                             try {
                                 ApiClient.getService(sessionManager).updateProfile(ProfileUpdateRequest(fullName, phone))
-                                statusMessage = "Profile updated"
+                                onShowToast("Profile updated", ToastType.SUCCESS)
                             } catch (e: Exception) {
-                                statusMessage = e.message
+                                onShowToast(e.message ?: "Update failed", ToastType.ERROR)
                             }
                         }
-                    }) { Text("Save Profile") }
-                }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Save Profile") }
             }
 
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Notification Access Permission", fontWeight = FontWeight.Bold)
-                    Text(
-                        if (notifPermissionGranted) {
-                            if (listenerBound) "Active — Listener bound and monitoring bank notifications."
-                            else "Permission granted — Tap Refresh Status or toggle access off/on if service is paused by battery saver."
-                        } else {
-                            "Not granted — Grant Notification Access so CashCue can detect bank alerts."
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            SectionCard(title = "Notification Access", icon = Icons.Filled.Notifications) {
+                StatusPill(
+                    text = if (notifPermissionGranted) {
+                        if (listenerBound) "Active • Listener Bound" else "Permission Granted • Tap Refresh"
+                    } else {
+                        "Permission Not Granted"
+                    },
+                    containerColor = if (notifPermissionGranted) CreditGreenBright.copy(alpha = 0.14f) else WarningAmber.copy(alpha = 0.15f),
+                    contentColor = if (notifPermissionGranted) CreditGreenBright else WarningAmber
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(10.dp)
+                ) {
                     Text(
                         "Last event: $lastNotifLog",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!notifPermissionGranted) {
-                        Text(
-                            "Android 13+ tip: If blocked with 'App was denied access', tap App Info below -> 3 dots (or bottom) -> Allow restricted settings, then return and enable Notification Access.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            BankNotificationListenerService.openNotificationAccessSettings(context)
-                        }) { Text("Notification Access") }
-                        OutlinedButton(onClick = {
+                }
+                if (!notifPermissionGranted) {
+                    Text(
+                        "Android 13+ tip: If blocked with 'App was denied access', tap App Info below -> Allow restricted settings, then enable Notification Access.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { BankNotificationListenerService.openNotificationAccessSettings(context) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Notification Access") }
+                    OutlinedButton(
+                        onClick = {
                             notifPermissionGranted = BankNotificationListenerService.isNotificationServiceEnabled(context)
                             if (notifPermissionGranted) {
                                 BankNotificationListenerService.requestServiceRebind(context)
                             }
                             listenerBound = sessionManager.listenerConnected
                             lastNotifLog = sessionManager.lastNotificationLog
+                            onShowToast(
+                                if (notifPermissionGranted) "Notification listener active" else "Permission still disabled",
+                                if (notifPermissionGranted) ToastType.SUCCESS else ToastType.INFO
+                            )
                             scope.launch {
                                 try {
                                     ApiClient.getService(sessionManager).updatePreferences(
@@ -146,29 +167,30 @@ fun SettingsScreen(
                                     )
                                 } catch (_: Exception) {}
                             }
-                        }) { Text("Refresh Status") }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            BankNotificationListenerService.openAppInfoSettings(context)
                         },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("App Info (Allow Restricted Settings)") }
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Refresh Status") }
                 }
+                OutlinedButton(
+                    onClick = { BankNotificationListenerService.openAppInfoSettings(context) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("App Info (Allow Restricted Settings)") }
             }
 
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Security (App PIN & Biometric)", fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
-                        label = { Text(if (pinEnabled) "New 4-6 Digit PIN" else "Enable 4-6 Digit PIN") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+            SectionCard(title = "Security (PIN & Biometric)", icon = Icons.Filled.Security) {
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
+                    label = { Text(if (pinEnabled) "New 4-6 Digit PIN" else "Enable 4-6 Digit PIN") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
                             if (pinInput.length < 4) return@Button
                             scope.launch {
                                 try {
@@ -176,95 +198,104 @@ fun SettingsScreen(
                                     pinEnabled = true
                                     sessionManager.pinEnabled = true
                                     pinInput = ""
-                                    statusMessage = "App PIN enabled"
+                                    onShowToast("App PIN enabled", ToastType.SUCCESS)
                                 } catch (e: Exception) {
-                                    statusMessage = e.message
+                                    onShowToast(e.message ?: "Failed to set PIN", ToastType.ERROR)
                                 }
                             }
-                        }) { Text("Save PIN") }
-                        if (pinEnabled) {
-                            OutlinedButton(onClick = {
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Save PIN") }
+                    if (pinEnabled) {
+                        OutlinedButton(
+                            onClick = {
                                 scope.launch {
                                     try {
                                         ApiClient.getService(sessionManager).updatePin(PinUpdateRequest(false))
                                         pinEnabled = false
                                         sessionManager.pinEnabled = false
-                                        statusMessage = "App PIN disabled"
+                                        onShowToast("App PIN disabled", ToastType.INFO)
                                     } catch (_: Exception) {}
                                 }
-                            }) { Text("Disable PIN") }
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Disable PIN") }
+                    }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Biometric Unlock", fontWeight = FontWeight.Medium)
+                    Switch(
+                        checked = biometricEnabled,
+                        onCheckedChange = { enabled ->
+                            biometricEnabled = enabled
+                            sessionManager.biometricEnabled = enabled
+                            onShowToast(
+                                "Biometric unlock ${if (enabled) "enabled" else "disabled"}",
+                                ToastType.INFO
+                            )
+                            scope.launch {
+                                try {
+                                    ApiClient.getService(sessionManager).updatePreferences(
+                                        PreferencesUpdateRequest(biometricEnabled = enabled)
+                                    )
+                                } catch (_: Exception) {}
+                            }
                         }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Biometric Unlock")
-                        Switch(
-                            checked = biometricEnabled,
-                            onCheckedChange = { enabled ->
-                                biometricEnabled = enabled
-                                sessionManager.biometricEnabled = enabled
-                                scope.launch {
-                                    try {
-                                        ApiClient.getService(sessionManager).updatePreferences(
-                                            PreferencesUpdateRequest(biometricEnabled = enabled)
-                                        )
-                                    } catch (_: Exception) {}
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appearance & Currency", fontWeight = FontWeight.Bold)
-                    Text("Currency: INR (₹)", style = MaterialTheme.typography.bodySmall)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Dark Theme")
-                        Switch(
-                            checked = darkTheme,
-                            onCheckedChange = { isDark ->
-                                onToggleTheme(isDark)
-                                scope.launch {
-                                    try {
-                                        ApiClient.getService(sessionManager).updatePreferences(
-                                            PreferencesUpdateRequest(theme = if (isDark) "dark" else "light")
-                                        )
-                                    } catch (_: Exception) {}
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Backend & Backup", fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("Backend API URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                }
+            }
+
+            SectionCard(title = "Appearance & Currency", icon = Icons.Filled.Palette) {
+                Text("Currency: INR (₹)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Dark Theme", fontWeight = FontWeight.Medium)
+                    Switch(
+                        checked = darkTheme,
+                        onCheckedChange = { isDark ->
+                            onToggleTheme(isDark)
+                            onShowToast("Switched to ${if (isDark) "dark" else "light"} theme", ToastType.INFO)
+                            scope.launch {
+                                try {
+                                    ApiClient.getService(sessionManager).updatePreferences(
+                                        PreferencesUpdateRequest(theme = if (isDark) "dark" else "light")
+                                    )
+                                } catch (_: Exception) {}
+                            }
+                        }
+                    )
+                }
+            }
+
+            SectionCard(title = "Backend & Backup", icon = Icons.Filled.Backup) {
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("Backend API URL") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
                             sessionManager.baseUrl = serverUrl
                             ApiClient.reset()
-                            statusMessage = "Backend URL updated"
-                        }) { Text("Save URL") }
+                            onShowToast("Backend URL updated", ToastType.SUCCESS)
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Save URL") }
 
-                        OutlinedButton(onClick = {
+                    OutlinedButton(
+                        onClick = {
                             scope.launch {
                                 try {
                                     val json = ApiClient.getService(sessionManager).exportBackup().toString()
@@ -273,15 +304,46 @@ fun SettingsScreen(
                                         putExtra(Intent.EXTRA_SUBJECT, "CashCue Backup")
                                         putExtra(Intent.EXTRA_TEXT, json)
                                     }
+                                    onShowToast("Backup JSON ready", ToastType.SUCCESS)
                                     context.startActivity(Intent.createChooser(share, "Share Backup JSON"))
                                 } catch (e: Exception) {
-                                    statusMessage = e.message
+                                    onShowToast(e.message ?: "Backup failed", ToastType.ERROR)
                                 }
                             }
-                        }) { Text("Export Backup") }
-                    }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Export Backup") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PrimaryIndigoBright.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = PrimaryIndigoBright, modifier = Modifier.size(18.dp))
+                }
+                Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            }
+            content()
         }
     }
 }

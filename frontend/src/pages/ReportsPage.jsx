@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import { BarChart3, Download, FileSpreadsheet } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -15,10 +15,14 @@ import {
 } from 'recharts';
 import { reportApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { downloadBlob, formatCurrency } from '../utils/format';
+import { TableSkeleton } from '../components/Skeleton';
+import EmptyState from '../components/EmptyState';
 
 export default function ReportsPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const currency = user?.currency || 'INR';
 
   const now = new Date();
@@ -70,8 +74,9 @@ export default function ReportsPage() {
         endDate: endDate || undefined,
       });
       downloadBlob(blob, 'cashcue-transactions.csv');
+      toast.success('Exported CSV report');
     } catch {
-      setError('Failed to export CSV');
+      toast.error('Failed to export CSV');
     }
   };
 
@@ -82,17 +87,18 @@ export default function ReportsPage() {
         endDate: endDate || undefined,
       });
       downloadBlob(blob, 'cashcue-transactions.xlsx');
+      toast.success('Exported Excel (.xlsx) report');
     } catch {
-      setError('Failed to export Excel');
+      toast.error('Failed to export Excel');
     }
   };
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Reports &amp; Exports</h1>
-          <p className="page-subtitle">Daily, monthly, and category-wise income and expense reports</p>
+          <p className="page-subtitle">Daily, monthly, and category-wise financial analytics</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn" onClick={handleExportCsv}>
@@ -108,7 +114,16 @@ export default function ReportsPage() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          marginBottom: 18,
+        }}
+      >
         <div className="tabs">
           <button className={`tab-btn ${activeTab === 'daily' ? 'active' : ''}`} onClick={() => setActiveTab('daily')}>
             Daily Report
@@ -128,7 +143,7 @@ export default function ReportsPage() {
           {activeTab === 'monthly' && (
             <input
               type="number"
-              className="input"
+              className="input mono"
               style={{ width: 110 }}
               value={year}
               min="2020"
@@ -145,31 +160,42 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {loading && <div className="card">Loading report data...</div>}
+      {loading && (
+        <div className="card">
+          <TableSkeleton rows={5} />
+        </div>
+      )}
 
       {!loading && activeTab === 'daily' && dailyData && (
-        <div className="card">
-          <div style={{ display: 'flex', gap: 24, marginBottom: 16, flexWrap: 'wrap' }}>
+        <div className="card animate-in">
+          <div style={{ display: 'flex', gap: 28, marginBottom: 18, flexWrap: 'wrap' }}>
             <div>
-              <div className="kpi-label">Daily Report Income ({dailyData.month})</div>
+              <div className="kpi-label">Daily Income ({dailyData.month})</div>
               <div className="kpi-value text-credit">{formatCurrency(dailyData.totalIncome, currency)}</div>
             </div>
             <div>
-              <div className="kpi-label">Daily Report Expense ({dailyData.month})</div>
+              <div className="kpi-label">Daily Expense ({dailyData.month})</div>
               <div className="kpi-value text-debit">{formatCurrency(dailyData.totalExpense, currency)}</div>
             </div>
           </div>
 
-          <div style={{ width: '100%', height: 300, marginBottom: 18 }}>
+          <div style={{ width: '100%', height: 310, marginBottom: 18 }}>
             <ResponsiveContainer>
               <BarChart data={dailyData.days}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="dayOfMonth" stroke="var(--text-muted)" fontSize={12} />
-                <YAxis stroke="var(--text-muted)" fontSize={12} />
-                <Tooltip formatter={(val) => formatCurrency(val, currency)} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="dayOfMonth" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
+                <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 12,
+                  }}
+                  formatter={(val) => formatCurrency(val, currency)}
+                />
                 <Legend />
-                <Bar dataKey="income" name="Daily Income" fill="#16a34a" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expense" name="Daily Expense" fill="#dc2626" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="income" name="Daily Income" fill="#10b981" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="expense" name="Daily Expense" fill="#fb7185" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -188,11 +214,11 @@ export default function ReportsPage() {
                   .filter((d) => d.income > 0 || d.expense > 0)
                   .map((d) => (
                     <tr key={d.date}>
-                      <td>{d.date}</td>
-                      <td style={{ textAlign: 'right' }} className="text-credit">
+                      <td className="mono">{d.date}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }} className="text-credit tabular">
                         {formatCurrency(d.income, currency)}
                       </td>
-                      <td style={{ textAlign: 'right' }} className="text-debit">
+                      <td style={{ textAlign: 'right', fontWeight: 700 }} className="text-debit tabular">
                         {formatCurrency(d.expense, currency)}
                       </td>
                     </tr>
@@ -204,8 +230,8 @@ export default function ReportsPage() {
       )}
 
       {!loading && activeTab === 'monthly' && monthlyData && (
-        <div className="card">
-          <div style={{ display: 'flex', gap: 24, marginBottom: 16, flexWrap: 'wrap' }}>
+        <div className="card animate-in">
+          <div style={{ display: 'flex', gap: 28, marginBottom: 18, flexWrap: 'wrap' }}>
             <div>
               <div className="kpi-label">Annual Income ({monthlyData.year})</div>
               <div className="kpi-value text-credit">{formatCurrency(monthlyData.totalIncome, currency)}</div>
@@ -216,16 +242,23 @@ export default function ReportsPage() {
             </div>
           </div>
 
-          <div style={{ width: '100%', height: 300, marginBottom: 18 }}>
+          <div style={{ width: '100%', height: 310, marginBottom: 18 }}>
             <ResponsiveContainer>
               <BarChart data={monthlyData.months}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} />
-                <YAxis stroke="var(--text-muted)" fontSize={12} />
-                <Tooltip formatter={(val) => formatCurrency(val, currency)} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
+                <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 12,
+                  }}
+                  formatter={(val) => formatCurrency(val, currency)}
+                />
                 <Legend />
-                <Bar dataKey="income" name="Monthly Income" fill="#16a34a" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="expense" name="Monthly Expense" fill="#dc2626" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="income" name="Monthly Income" fill="#10b981" radius={[7, 7, 0, 0]} />
+                <Bar dataKey="expense" name="Monthly Expense" fill="#fb7185" radius={[7, 7, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -242,11 +275,13 @@ export default function ReportsPage() {
               <tbody>
                 {monthlyData.months.map((m) => (
                   <tr key={m.month}>
-                    <td>{m.label} ({m.month})</td>
-                    <td style={{ textAlign: 'right' }} className="text-credit">
+                    <td>
+                      <strong>{m.label}</strong> <span className="mono" style={{ color: 'var(--text-muted)' }}>({m.month})</span>
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 700 }} className="text-credit tabular">
                       {formatCurrency(m.income, currency)}
                     </td>
-                    <td style={{ textAlign: 'right' }} className="text-debit">
+                    <td style={{ textAlign: 'right', fontWeight: 700 }} className="text-debit tabular">
                       {formatCurrency(m.expense, currency)}
                     </td>
                   </tr>
@@ -258,28 +293,39 @@ export default function ReportsPage() {
       )}
 
       {!loading && activeTab === 'category' && categoryData && (
-        <div className="grid-2">
+        <div className="grid-2 animate-in">
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Expense Distribution</h3>
             {categoryData.categories.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)' }}>No expense data for the selected range.</p>
+              <EmptyState
+                icon={BarChart3}
+                title="No expense data"
+                subtitle="Try expanding the date range or recording debit transactions."
+              />
             ) : (
-              <div style={{ width: '100%', height: 300 }}>
+              <div style={{ width: '100%', height: 310 }}>
                 <ResponsiveContainer>
                   <PieChart>
                     <Pie
                       data={categoryData.categories}
                       dataKey="totalAmount"
                       nameKey="categoryName"
-                      innerRadius={62}
-                      outerRadius={108}
-                      paddingAngle={2}
+                      innerRadius={66}
+                      outerRadius={112}
+                      paddingAngle={3}
                     >
                       {categoryData.categories.map((entry) => (
                         <Cell key={entry.categoryId} fill={entry.color} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(val) => formatCurrency(val, currency)} />
+                    <Tooltip
+                      contentStyle={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: 12,
+                      }}
+                      formatter={(val) => formatCurrency(val, currency)}
+                    />
                     <Legend />
                   </PieChart>
                 </ResponsiveContainer>
@@ -289,38 +335,32 @@ export default function ReportsPage() {
 
           <div className="card">
             <h3 style={{ marginTop: 0 }}>
-              Category-wise Breakdown ({formatCurrency(categoryData.grandTotal, currency)})
+              Category Breakdown ({formatCurrency(categoryData.grandTotal, currency)})
             </h3>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Category</th>
-                    <th>Txns</th>
-                    <th style={{ textAlign: 'right' }}>Amount</th>
-                    <th style={{ textAlign: 'right' }}>Share</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryData.categories.map((c) => (
-                    <tr key={c.categoryId}>
-                      <td>
-                        <span
-                          className="badge"
-                          style={{ background: `${c.color}20`, color: c.color }}
-                        >
-                          {c.categoryName}
-                        </span>
-                      </td>
-                      <td>{c.transactionCount}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                        {formatCurrency(c.totalAmount, currency)}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>{c.percentage}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {categoryData.categories.map((c) => (
+                <div key={c.categoryId}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        className="badge"
+                        style={{ background: `${c.color}20`, color: c.color }}
+                      >
+                        {c.categoryName}
+                      </span>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {c.transactionCount} txn{c.transactionCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <div className="tabular" style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                      {formatCurrency(c.totalAmount, currency)} ({c.percentage}%)
+                    </div>
+                  </div>
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${c.percentage}%`, background: c.color }} />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
