@@ -129,7 +129,7 @@ fun AuthScreen(
             OutlinedTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it },
-                label = { Text("Backend API URL (e.g. http://10.0.2.2:5000/api/)") },
+                label = { Text("Backend API URL (e.g. https://cashcue.micrologicglobal.com/api/)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -38,6 +38,6 @@ class SessionManager(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:5000/api/"
+        const val DEFAULT_BASE_URL = "https://cashcue.micrologicglobal.com/api/"
     }
 }
