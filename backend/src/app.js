@@ -14,6 +14,7 @@ const categoryRoutes = require('./routes/categoryRoutes');
 const bankRoutes = require('./routes/bankRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const eventRoutes = require('./routes/eventRoutes');
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/banks', bankRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/events', eventRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Endpoint not found' });

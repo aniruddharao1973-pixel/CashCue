@@ -24,6 +24,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.cashcue.app.data.LiveSyncBus
+import com.cashcue.app.data.LiveSyncEvent
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
@@ -65,6 +67,51 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
 
     fun showToast(text: String, type: ToastType = ToastType.INFO) {
         activeToast = ToastMessage(text = text, type = type)
+    }
+
+    LaunchedEffect(Unit) {
+        LiveSyncBus.events.collect { evt ->
+            if (evt.showBanner && evt.amount != null) {
+                val isCredit = evt.type == "credit"
+                val party = evt.counterparty?.ifBlank { evt.bankName ?: "Bank" } ?: "Bank"
+                showToast(
+                    text = "${if (isCredit) "+" else "-"}${formatInr(evt.amount)} • $party",
+                    type = if (isCredit) ToastType.SUCCESS else ToastType.INFO
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(sessionManager.isLoggedIn(), unlocked, currentRoute) {
+        if (!sessionManager.isLoggedIn() || !unlocked || currentRoute == "splash" || currentRoute == "auth") {
+            return@LaunchedEffect
+        }
+        var lastVersion: String? = null
+        var lastCount = -1
+        while (true) {
+            try {
+                val res = ApiClient.getService(sessionManager).getSyncVersion()
+                if (lastVersion != null && res.version != lastVersion) {
+                    val latest = res.latestTransaction
+                    val increased = res.count > lastCount
+                    LiveSyncBus.emit(
+                        LiveSyncEvent(
+                            transactionId = latest?.id,
+                            type = latest?.type,
+                            amount = latest?.amount,
+                            counterparty = latest?.counterparty,
+                            bankName = latest?.bankName,
+                            showBanner = increased && latest != null
+                        )
+                    )
+                }
+                lastVersion = res.version
+                lastCount = res.count
+            } catch (_: Exception) {
+                // Ignore transient polling failures
+            }
+            delay(6000)
+        }
     }
 
     CashCueTheme(darkTheme = darkTheme) {

@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
+  Download,
   Edit2,
+  FileSpreadsheet,
+  FileText,
   LayoutList,
   Plus,
   RotateCcw,
@@ -10,10 +13,12 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
-import { bankApi, categoryApi, transactionApi } from '../api/client';
+import { bankApi, categoryApi, reportApi, transactionApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLiveSync } from '../context/LiveSyncContext';
 import { useToast } from '../context/ToastContext';
 import {
+  downloadBlob,
   formatCurrency,
   formatDateGroupLabel,
   formatDateTime,
@@ -27,6 +32,7 @@ import TransactionModal from '../components/TransactionModal';
 
 export default function TransactionsPage() {
   const { user } = useAuth();
+  const { syncTick, lastTxId } = useLiveSync();
   const toast = useToast();
   const outlet = useOutletContext() || {};
   const currency = user?.currency || 'INR';
@@ -61,8 +67,8 @@ export default function TransactionsPage() {
     }
   }, []);
 
-  const loadTransactions = useCallback(async () => {
-    setLoading(true);
+  const loadTransactions = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const params = { limit: 100 };
@@ -77,7 +83,7 @@ export default function TransactionsPage() {
       setTransactions(data.transactions || []);
       setTotals(data.totals || { credit: 0, debit: 0 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load transactions');
+      if (!silent) setError(err.response?.data?.error || 'Failed to load transactions');
     } finally {
       setLoading(false);
     }
@@ -88,8 +94,40 @@ export default function TransactionsPage() {
   }, [loadReferenceData]);
 
   useEffect(() => {
-    loadTransactions();
+    loadTransactions(false);
   }, [loadTransactions, outlet.refreshToken]);
+
+  useEffect(() => {
+    if (syncTick > 0) {
+      loadTransactions(true);
+    }
+  }, [syncTick, loadTransactions]);
+
+  const handleExport = async (kind) => {
+    const filterParams = {
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      type: type !== 'all' ? type : undefined,
+      bankAccountId: bankAccountId || undefined,
+    };
+    try {
+      if (kind === 'pdf') {
+        const blob = await reportApi.exportPdf(filterParams);
+        downloadBlob(blob, 'cashcue-statement.pdf');
+        toast.success('Exported PDF statement');
+      } else if (kind === 'excel') {
+        const blob = await reportApi.exportExcel(filterParams);
+        downloadBlob(blob, 'cashcue-transactions.xlsx');
+        toast.success('Exported Excel (.xlsx)');
+      } else {
+        const blob = await reportApi.exportCsv(filterParams);
+        downloadBlob(blob, 'cashcue-transactions.csv');
+        toast.success('Exported CSV');
+      }
+    } catch {
+      toast.error(`Failed to export ${kind.toUpperCase()}`);
+    }
+  };
 
   const groupedTransactions = useMemo(() => {
     const groups = [];
@@ -146,6 +184,18 @@ export default function TransactionsPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-sm" onClick={() => handleExport('pdf')}>
+            <FileText size={14} />
+            <span>PDF</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => handleExport('excel')}>
+            <FileSpreadsheet size={14} />
+            <span>Excel</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => handleExport('csv')}>
+            <Download size={14} />
+            <span>CSV</span>
+          </button>
           <div className="tabs">
             <button
               type="button"
@@ -317,7 +367,7 @@ export default function TransactionsPage() {
                   return (
                     <div
                       key={tx.id}
-                      className="tx-row"
+                      className={`tx-row ${lastTxId && tx.id === lastTxId ? 'tx-live-flash' : ''}`}
                       onClick={() => setDrawerTx(tx)}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 13, minWidth: 0 }}>

@@ -1,6 +1,5 @@
 package com.cashcue.app.ui.screens
 
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,20 +9,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cashcue.app.data.LiveSyncBus
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.CategoryReportResponse
 import com.cashcue.app.data.model.DailyReportResponse
+import com.cashcue.app.data.model.InsightsResponse
 import com.cashcue.app.data.model.MonthlyReportResponse
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.ui.components.AnimatedProgressBar
@@ -31,12 +35,16 @@ import com.cashcue.app.ui.components.CashflowBarCanvas
 import com.cashcue.app.ui.components.CategoryDonutCanvas
 import com.cashcue.app.ui.components.ChartBarPoint
 import com.cashcue.app.ui.components.EmptyStateCard
+import com.cashcue.app.ui.components.ExportFormatSheet
 import com.cashcue.app.ui.components.ListSkeleton
+import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.components.parseHexColor
 import com.cashcue.app.ui.formatInr
+import com.cashcue.app.ui.saveAndShareExportFile
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
+import com.cashcue.app.ui.theme.WarningAmber
 import kotlinx.coroutines.launch
 
 @Composable
@@ -51,20 +59,32 @@ fun ReportsScreen(
     var daily by remember { mutableStateOf<DailyReportResponse?>(null) }
     var monthly by remember { mutableStateOf<MonthlyReportResponse?>(null) }
     var categoryReport by remember { mutableStateOf<CategoryReportResponse?>(null) }
+    var insights by remember { mutableStateOf<InsightsResponse?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var showWrapped by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    fun load(silent: Boolean = false) {
         scope.launch {
-            loading = true
+            if (!silent && daily == null) loading = true
             try {
                 val api = ApiClient.getService(sessionManager)
                 daily = api.getDailyReport()
                 monthly = api.getMonthlyReport()
                 categoryReport = api.getCategoryReport()
+                insights = api.getInsights()
             } catch (_: Exception) {
             } finally {
                 loading = false
             }
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    LaunchedEffect(Unit) {
+        LiveSyncBus.events.collect {
+            load(silent = true)
         }
     }
 
@@ -84,26 +104,10 @@ fun ReportsScreen(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
-                    scope.launch {
-                        try {
-                            val res = ApiClient.getService(sessionManager).exportCsv()
-                            val csvText = res.body()?.string() ?: return@launch
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/csv"
-                                putExtra(Intent.EXTRA_SUBJECT, "CashCue Transactions CSV")
-                                putExtra(Intent.EXTRA_TEXT, csvText)
-                            }
-                            onShowToast("CSV ready to share", ToastType.SUCCESS)
-                            context.startActivity(Intent.createChooser(share, "Export CSV"))
-                        } catch (e: Exception) {
-                            onShowToast(e.message ?: "CSV export failed", ToastType.ERROR)
-                        }
-                    }
-                }
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable { showExportSheet = true }
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Download, contentDescription = "Export CSV", modifier = Modifier.size(19.dp))
+                    Icon(Icons.Filled.Download, contentDescription = "Export Reports", modifier = Modifier.size(19.dp))
                 }
             }
         }
@@ -116,7 +120,12 @@ fun ReportsScreen(
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf("daily" to "Daily", "monthly" to "Monthly", "category" to "Categories").forEach { (key, label) ->
+            listOf(
+                "daily" to "Daily",
+                "monthly" to "Monthly",
+                "category" to "Categories",
+                "insights" to "Insights"
+            ).forEach { (key, label) ->
                 val selected = tab == key
                 Box(
                     modifier = Modifier
@@ -129,9 +138,10 @@ fun ReportsScreen(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
@@ -258,7 +268,7 @@ fun ReportsScreen(
                             }
                         }
                     }
-                    else -> {
+                    "category" -> {
                         val c = categoryReport
                         if (c != null) {
                             if (c.categories.isEmpty()) {
@@ -309,9 +319,180 @@ fun ReportsScreen(
                             }
                         }
                     }
+                    else -> {
+                        val ins = insights
+                        if (ins != null) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0E7490))))
+                                        .clickable { showWrapped = true }
+                                        .padding(18.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(16.dp))
+                                            Text("PERSONAL FINANCE WRAPPED", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6EE7B7), fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(
+                                            "${ins.wrapped.persona.emoji} ${ins.wrapped.monthLabel}: ${ins.wrapped.persona.title}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            "Tap to play your 5-slide monthly story",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Text("Unusual Spending Alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            if (ins.unusualAlerts.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Filled.Warning,
+                                        title = "Spending looks steady",
+                                        subtitle = "No unusual spikes or outliers detected right now."
+                                    )
+                                }
+                            } else {
+                                items(ins.unusualAlerts) { alert ->
+                                    Card(
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = WarningAmber.copy(alpha = 0.14f)),
+                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            Modifier.padding(14.dp).fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("${alert.title} (${alert.ratioLabel})", fontWeight = FontWeight.Bold)
+                                                Text(alert.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Text(formatInr(alert.amount), fontWeight = FontWeight.ExtraBold, color = DebitRedBright)
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Money Leak Detector", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    StatusPill(
+                                        text = "${formatInr(ins.moneyLeaks.annualizedDrain)}/yr",
+                                        containerColor = DebitRedBright.copy(alpha = 0.14f),
+                                        contentColor = DebitRedBright
+                                    )
+                                }
+                            }
+                            if (ins.moneyLeaks.leaks.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Filled.BarChart,
+                                        title = "No money leaks spotted",
+                                        subtitle = "No frequent small debits detected in the last 60 days."
+                                    )
+                                }
+                            } else {
+                                items(ins.moneyLeaks.leaks) { leak ->
+                                    val accent = parseHexColor(leak.categoryColor, WarningAmber)
+                                    Card(
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(leak.name, fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        "${leak.count} taps • avg ${formatInr(leak.avgAmount)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Text(formatInr(leak.totalAmount), fontWeight = FontWeight.ExtraBold, color = DebitRedBright)
+                                                    Text("~${formatInr(leak.annualizedImpact)}/yr", style = MaterialTheme.typography.labelSmall, color = WarningAmber)
+                                                }
+                                            }
+                                            AnimatedProgressBar((leak.sharePct / 100f).coerceIn(0f, 1f), accent, height = 5.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showWrapped && insights?.wrapped != null) {
+        FinanceWrappedDialog(
+            wrapped = insights!!.wrapped,
+            onDismiss = { showWrapped = false }
+        )
+    }
+
+    if (showExportSheet) {
+        ExportFormatSheet(
+            onDismiss = { showExportSheet = false },
+            onExportPdf = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportPdf().body() ?: return@launch
+                        saveAndShareExportFile(context, body, "cashcue-statement.pdf", "application/pdf", "Export PDF Statement")
+                        onShowToast("PDF Statement ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "PDF export failed", ToastType.ERROR)
+                    }
+                }
+            },
+            onExportExcel = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportExcel().body() ?: return@launch
+                        saveAndShareExportFile(
+                            context,
+                            body,
+                            "cashcue-transactions.xlsx",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "Export Excel"
+                        )
+                        onShowToast("Excel (.xlsx) ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "Excel export failed", ToastType.ERROR)
+                    }
+                }
+            },
+            onExportCsv = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportCsv().body() ?: return@launch
+                        saveAndShareExportFile(context, body, "cashcue-transactions.csv", "text/csv", "Export CSV")
+                        onShowToast("CSV ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "CSV export failed", ToastType.ERROR)
+                    }
+                }
+            }
+        )
     }
 }
 

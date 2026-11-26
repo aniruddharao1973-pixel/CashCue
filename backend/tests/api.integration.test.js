@@ -372,6 +372,35 @@ test('Dashboard summary, reports, CSV & Excel exports work', async () => {
     .set('Authorization', `Bearer ${token}`);
   assert.equal(xlsxRes.status, 200);
   assert.match(xlsxRes.headers['content-type'], /spreadsheetml/);
+
+  const pdfRes = await request(app)
+    .get('/api/reports/export/pdf')
+    .set('Authorization', `Bearer ${token}`)
+    .buffer(true)
+    .parse((res, cb) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+  assert.equal(pdfRes.status, 200);
+  assert.match(pdfRes.headers['content-type'], /application\/pdf/);
+  assert.ok(pdfRes.body.toString('latin1').startsWith('%PDF-1.4'));
+
+  const insightsRes = await request(app)
+    .get('/api/reports/insights')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(insightsRes.status, 200);
+  assert.ok(insightsRes.body.moneyLeaks);
+  assert.ok(Array.isArray(insightsRes.body.unusualAlerts));
+  assert.ok(insightsRes.body.wrapped);
+  assert.ok(insightsRes.body.wrapped.persona);
+
+  const versionRes = await request(app)
+    .get('/api/events/version')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(versionRes.status, 200);
+  assert.ok(typeof versionRes.body.version === 'string');
+  assert.ok(versionRes.body.count >= 3);
 });
 
 test('Settings PIN lock, preferences, backup and restore work', async () => {

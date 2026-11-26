@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cashcue.app.data.LiveSyncBus
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.BankAccountDto
 import com.cashcue.app.data.model.CreateBankRequest
@@ -45,9 +46,9 @@ fun BankAccountsScreen(
     var loading by remember { mutableStateOf(true) }
     var showAddSheet by remember { mutableStateOf(false) }
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         scope.launch {
-            loading = true
+            if (!silent && banks.isEmpty()) loading = true
             try {
                 banks = ApiClient.getService(sessionManager).listBanks().banks
             } catch (_: Exception) {
@@ -58,6 +59,12 @@ fun BankAccountsScreen(
     }
 
     LaunchedEffect(Unit) { load() }
+
+    LaunchedEffect(Unit) {
+        LiveSyncBus.events.collect {
+            load(silent = true)
+        }
+    }
 
     Box(
         modifier = Modifier

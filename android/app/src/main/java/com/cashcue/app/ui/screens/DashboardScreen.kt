@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Notifications
@@ -21,11 +22,13 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -34,8 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.cashcue.app.data.LiveSyncBus
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.DashboardSummary
+import com.cashcue.app.data.model.InsightsResponse
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.components.CashflowBarCanvas
@@ -43,9 +48,11 @@ import com.cashcue.app.ui.components.ChartBarPoint
 import com.cashcue.app.ui.components.DashboardSkeleton
 import com.cashcue.app.ui.components.EmptyStateCard
 import com.cashcue.app.ui.components.ProfileAvatar
+import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.TransactionFeedRow
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.theme.CreditGreenBright
+import com.cashcue.app.ui.theme.CyanPulse
 import com.cashcue.app.ui.theme.DebitRedBright
 import com.cashcue.app.ui.theme.EmeraldPrimary
 import com.cashcue.app.ui.theme.HeroObsidianGradient
@@ -66,24 +73,29 @@ fun DashboardScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var summary by remember { mutableStateOf<DashboardSummary?>(null) }
+    var insights by remember { mutableStateOf<InsightsResponse?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedPeriod by remember { mutableStateOf("all") } // all | month | today
+    var showWrapped by remember { mutableStateOf(false) }
     var notifEnabled by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
     }
     var userName by remember { mutableStateOf("CashCue") }
     var userPhoto by remember { mutableStateOf(sessionManager.profilePhoto) }
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         notifEnabled = BankNotificationListenerService.isNotificationServiceEnabled(context)
         scope.launch {
-            loading = true
+            if (!silent && summary == null) loading = true
             error = null
             try {
                 BankNotificationListenerService.flushPending(context)
                 val api = ApiClient.getService(sessionManager)
                 summary = api.getDashboard()
+                try {
+                    insights = api.getInsights()
+                } catch (_: Exception) {}
                 try {
                     val me = api.me().user
                     userName = me.fullName.ifBlank { "CashCue" }
@@ -93,7 +105,7 @@ fun DashboardScreen(
                     }
                 } catch (_: Exception) {}
             } catch (e: Exception) {
-                error = e.message ?: "Failed to load dashboard"
+                if (!silent) error = e.message ?: "Failed to load dashboard"
             } finally {
                 loading = false
             }
@@ -102,10 +114,16 @@ fun DashboardScreen(
 
     LaunchedEffect(Unit) { load() }
 
+    LaunchedEffect(Unit) {
+        LiveSyncBus.events.collect {
+            load(silent = true)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                load()
+                load(silent = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -348,6 +366,69 @@ fun DashboardScreen(
                     }
                 }
 
+                val topAlert = insights?.unusualAlerts?.firstOrNull()
+                if (topAlert != null) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = WarningAmber.copy(alpha = 0.14f)),
+                            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenReports() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Filled.Warning, contentDescription = null, tint = WarningAmber)
+                                Column(Modifier.weight(1f)) {
+                                    Text("${topAlert.title} (${topAlert.ratioLabel})", fontWeight = FontWeight.Bold)
+                                    Text(topAlert.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val wrappedData = insights?.wrapped
+                if (wrappedData != null) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0E7490))))
+                                .clickable { showWrapped = true }
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(16.dp))
+                                        Text("MONTHLY WRAPPED • ${wrappedData.monthLabel.uppercase()}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6EE7B7), fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "${wrappedData.persona.emoji} ${wrappedData.persona.title}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
+                                    )
+                                }
+                                StatusPill(
+                                    text = "View Story",
+                                    containerColor = Color.White.copy(alpha = 0.2f),
+                                    contentColor = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         KpiTile("Today In", formatInr(data.todayIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
@@ -420,6 +501,13 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (showWrapped && insights?.wrapped != null) {
+        FinanceWrappedDialog(
+            wrapped = insights!!.wrapped,
+            onDismiss = { showWrapped = false }
+        )
     }
 }
 

@@ -35,16 +35,20 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,7 +60,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -339,96 +346,218 @@ fun CashflowBarCanvas(
 ) {
     if (points.isEmpty()) return
     var selectedIdx by remember(points) { mutableIntStateOf(points.lastIndex) }
+    var chartMode by remember { mutableStateOf("curve") } // curve | bars
     val safeIdx = selectedIdx.coerceIn(0, points.lastIndex)
     val selectedPoint = points[safeIdx]
     val maxVal = (points.maxOfOrNull { maxOf(it.income, it.expense) } ?: 1.0).coerceAtLeast(1.0)
     val animFactor by animateFloatAsState(
         targetValue = 1f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
         label = "barCanvasAnim"
     )
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = selectedPoint.label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
                 Text(
-                    text = "+${compactInr(selectedPoint.income)}",
-                    color = CreditGreenBright,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold
+                    text = selectedPoint.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "-${compactInr(selectedPoint.expense)}",
-                    color = DebitRedBright,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "+${compactInr(selectedPoint.income)}",
+                        color = CreditGreenBright,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "-${compactInr(selectedPoint.expense)}",
+                        color = DebitRedBright,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                listOf("curve" to "Curve", "bars" to "Bars").forEach { (k, lbl) ->
+                    val active = chartMode == k
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .clickable { chartMode = k }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = lbl,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(148.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val count = points.size
-            val groupWidth = size.width / count.coerceAtLeast(1)
-            val barWidth = (groupWidth * 0.28f).coerceIn(8f, 26f)
-            val gap = (barWidth * 0.35f).coerceAtLeast(3f)
-
-            listOf(0.25f, 0.5f, 0.75f, 1f).forEach { lineFrac ->
-                val y = size.height * (1f - lineFrac)
-                drawLine(
-                    color = gridColor,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx()
-                )
+            Column(
+                modifier = Modifier.height(156.dp).padding(end = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(compactInr(maxVal), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(compactInr(maxVal / 2.0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("₹0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            points.forEachIndexed { idx, pt ->
-                val centerX = groupWidth * idx + groupWidth / 2f
-                val inH = ((pt.income / maxVal).toFloat().coerceIn(0f, 1f) * size.height * animFactor)
-                    .coerceAtLeast(if (pt.income > 0) 6f else 2f)
-                val outH = ((pt.expense / maxVal).toFloat().coerceIn(0f, 1f) * size.height * animFactor)
-                    .coerceAtLeast(if (pt.expense > 0) 6f else 2f)
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(156.dp)
+            ) {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                listOf(0f, 0.5f, 1f).forEach { frac ->
+                    val y = size.height * (1f - frac)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = if (frac > 0f) dash else null
+                    )
+                }
 
-                val alpha = if (idx == safeIdx) 1f else 0.72f
-                drawRoundRect(
-                    color = CreditGreenBright.copy(alpha = alpha),
-                    topLeft = Offset(centerX - barWidth - gap / 2f, size.height - inH),
-                    size = Size(barWidth, inH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                )
-                drawRoundRect(
-                    color = DebitRedBright.copy(alpha = alpha),
-                    topLeft = Offset(centerX + gap / 2f, size.height - outH),
-                    size = Size(barWidth, outH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                )
+                val count = points.size
+                if (chartMode == "bars" || count == 1) {
+                    val groupWidth = size.width / count.coerceAtLeast(1)
+                    val barWidth = (groupWidth * 0.28f).coerceIn(8f, 24f)
+                    val gap = (barWidth * 0.35f).coerceAtLeast(3f)
+
+                    points.forEachIndexed { idx, pt ->
+                        val centerX = groupWidth * idx + groupWidth / 2f
+                        val inH = ((pt.income / maxVal).toFloat().coerceIn(0f, 1f) * size.height * animFactor)
+                            .coerceAtLeast(if (pt.income > 0) 6f else 2f)
+                        val outH = ((pt.expense / maxVal).toFloat().coerceIn(0f, 1f) * size.height * animFactor)
+                            .coerceAtLeast(if (pt.expense > 0) 6f else 2f)
+
+                        val alpha = if (idx == safeIdx) 1f else 0.72f
+                        drawRoundRect(
+                            color = CreditGreenBright.copy(alpha = alpha),
+                            topLeft = Offset(centerX - barWidth - gap / 2f, size.height - inH),
+                            size = Size(barWidth, inH),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = DebitRedBright.copy(alpha = alpha),
+                            topLeft = Offset(centerX + gap / 2f, size.height - outH),
+                            size = Size(barWidth, outH),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
+                    }
+                } else {
+                    val padX = 8.dp.toPx()
+                    val usableW = (size.width - padX * 2).coerceAtLeast(1f)
+                    val stepX = usableW / (count - 1).coerceAtLeast(1)
+                    val padTop = 8.dp.toPx()
+                    val usableH = (size.height - padTop - 4.dp.toPx()).coerceAtLeast(1f)
+
+                    fun pointCoords(selector: (ChartBarPoint) -> Double): List<Offset> {
+                        return points.mapIndexed { i, pt ->
+                            val ratio = (selector(pt) / maxVal).toFloat().coerceIn(0f, 1f) * animFactor
+                            Offset(padX + stepX * i, size.height - 4.dp.toPx() - ratio * usableH)
+                        }
+                    }
+
+                    fun buildSmoothPath(pts: List<Offset>): Path {
+                        val p = Path()
+                        p.moveTo(pts.first().x, pts.first().y)
+                        for (i in 0 until pts.size - 1) {
+                            val p0 = pts[i]
+                            val p1 = pts[i + 1]
+                            val cx = (p0.x + p1.x) / 2f
+                            p.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+                        }
+                        return p
+                    }
+
+                    val inPts = pointCoords { it.income }
+                    val outPts = pointCoords { it.expense }
+
+                    val selectedX = inPts[safeIdx].x
+                    drawLine(
+                        color = CyanPulse.copy(alpha = 0.35f),
+                        start = Offset(selectedX, 0f),
+                        end = Offset(selectedX, size.height),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+
+                    listOf(inPts to CreditGreenBright, outPts to DebitRedBright).forEach { (pts, col) ->
+                        val linePath = buildSmoothPath(pts)
+                        val fillPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(pts.last().x, size.height)
+                            lineTo(pts.first().x, size.height)
+                            close()
+                        }
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(col.copy(alpha = 0.28f), col.copy(alpha = 0.0f)),
+                                startY = 0f,
+                                endY = size.height
+                            )
+                        )
+                        drawPath(
+                            path = linePath,
+                            color = col,
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                        pts.forEachIndexed { i, pt ->
+                            val isSel = i == safeIdx
+                            drawCircle(
+                                color = if (isSel) col else surfaceColor,
+                                radius = if (isSel) 5.5.dp.toPx() else 3.2.dp.toPx(),
+                                center = pt
+                            )
+                            drawCircle(
+                                color = if (isSel) Color.White else col,
+                                radius = if (isSel) 5.5.dp.toPx() else 3.2.dp.toPx(),
+                                center = pt,
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(10.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(start = 36.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             points.forEachIndexed { idx, pt ->
@@ -453,6 +582,112 @@ fun CashflowBarCanvas(
                         maxLines = 1
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportFormatSheet(
+    onDismiss: () -> Unit,
+    onExportPdf: () -> Unit,
+    onExportExcel: () -> Unit,
+    onExportCsv: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Export CashCue Statement",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Choose a format to generate & share",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+
+            ExportOptionTile(
+                title = "PDF Financial Statement",
+                subtitle = "Formatted multi-page summary with KPI boxes & table",
+                icon = Icons.Filled.Description,
+                accent = DebitRedBright,
+                onClick = {
+                    onDismiss()
+                    onExportPdf()
+                }
+            )
+            ExportOptionTile(
+                title = "Excel Workbook (.xlsx)",
+                subtitle = "Structured columns ready for pivot tables & analysis",
+                icon = Icons.Filled.TableChart,
+                accent = CreditGreenBright,
+                onClick = {
+                    onDismiss()
+                    onExportExcel()
+                }
+            )
+            ExportOptionTile(
+                title = "CSV Spreadsheet (.csv)",
+                subtitle = "Lightweight universal ledger export",
+                icon = Icons.Filled.Download,
+                accent = CyanPulse,
+                onClick = {
+                    onDismiss()
+                    onExportCsv()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExportOptionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

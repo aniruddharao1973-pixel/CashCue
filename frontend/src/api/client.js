@@ -78,10 +78,18 @@ export const reportApi = {
   daily: (month) => api.get('/reports/daily', { params: { month } }).then((r) => r.data),
   monthly: (year) => api.get('/reports/monthly', { params: { year } }).then((r) => r.data),
   categories: (params) => api.get('/reports/categories', { params }).then((r) => r.data),
+  insights: (month) => api.get('/reports/insights', { params: month ? { month } : {} }).then((r) => r.data),
   exportCsv: (params) =>
     api.get('/reports/export/csv', { params, responseType: 'blob' }).then((r) => r.data),
   exportExcel: (params) =>
     api.get('/reports/export/excel', { params, responseType: 'blob' }).then((r) => r.data),
+  exportPdf: (params) =>
+    api.get('/reports/export/pdf', { params, responseType: 'blob' }).then((r) => r.data),
+};
+
+export const eventApi = {
+  version: () => api.get('/events/version').then((r) => r.data),
+  streamUrl: (token) => `${API_BASE.replace(/\/$/, '')}/events/stream?token=${encodeURIComponent(token)}`,
 };
 
 export const settingsApi = {

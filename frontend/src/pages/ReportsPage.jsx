@@ -1,29 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Download, FileSpreadsheet } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
+  AlertTriangle,
+  BarChart3,
+  Download,
+  Droplets,
+  FileSpreadsheet,
+  FileText,
+  Sparkles,
+} from 'lucide-react';
+import {
   Cell,
   Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
-  XAxis,
-  YAxis,
 } from 'recharts';
 import { reportApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLiveSync } from '../context/LiveSyncContext';
 import { useToast } from '../context/ToastContext';
 import { downloadBlob, formatCurrency } from '../utils/format';
+import CashflowChart from '../components/CashflowChart';
 import EmptyState from '../components/EmptyState';
+import FinanceWrappedModal from '../components/FinanceWrappedModal';
 import { TableSkeleton } from '../components/Skeleton';
 
 export default function ReportsPage() {
   const { user } = useAuth();
+  const { syncTick } = useLiveSync();
   const toast = useToast();
   const currency = user?.currency || 'INR';
 
@@ -39,14 +44,16 @@ export default function ReportsPage() {
   const [dailyData, setDailyData] = useState(null);
   const [monthlyData, setMonthlyData] = useState(null);
   const [categoryData, setCategoryData] = useState(null);
+  const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [wrappedOpen, setWrappedOpen] = useState(false);
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
+  const loadReports = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
-      const [dailyRes, monthlyRes, catRes] = await Promise.all([
+      const [dailyRes, monthlyRes, catRes, insRes] = await Promise.all([
         reportApi.daily(month),
         reportApi.monthly(year),
         reportApi.categories({
@@ -54,20 +61,39 @@ export default function ReportsPage() {
           endDate: endDate || undefined,
           type: 'debit',
         }),
+        reportApi.insights(month),
       ]);
       setDailyData(dailyRes);
       setMonthlyData(monthlyRes);
       setCategoryData(catRes);
+      setInsights(insRes);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load reports');
+      if (!silent) setError(err.response?.data?.error || 'Failed to load reports');
     } finally {
       setLoading(false);
     }
   }, [month, year, startDate, endDate]);
 
   useEffect(() => {
-    loadReports();
+    loadReports(false);
   }, [loadReports]);
+
+  useEffect(() => {
+    if (syncTick > 0) loadReports(true);
+  }, [syncTick, loadReports]);
+
+  const handleExportPdf = async () => {
+    try {
+      const blob = await reportApi.exportPdf({
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      downloadBlob(blob, 'cashcue-statement.pdf');
+      toast.success('Exported PDF statement');
+    } catch {
+      toast.error('Failed to export PDF');
+    }
+  };
 
   const handleExportCsv = async () => {
     try {
@@ -99,19 +125,29 @@ export default function ReportsPage() {
     <div>
       <div className="page-header animate-in">
         <div>
-          <h1 className="page-title">Analytics &amp; Exports</h1>
+          <h1 className="page-title">Analytics, Exports &amp; Smart Insights</h1>
           <p className="page-subtitle">
-            Daily flow, annual trends, category share &amp; spreadsheet exports
+            Cashflow trends, money leak detection, unusual alerts, Monthly Wrapped &amp; PDF/Excel/CSV exports
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="btn" onClick={handleExportCsv}>
-            <Download size={16} />
-            <span>Export CSV</span>
+          {insights?.wrapped && (
+            <button type="button" className="btn btn-wrapped" onClick={() => setWrappedOpen(true)}>
+              <Sparkles size={15} />
+              <span>Monthly Wrapped</span>
+            </button>
+          )}
+          <button type="button" className="btn" onClick={handleExportPdf}>
+            <FileText size={16} />
+            <span>Export PDF</span>
           </button>
           <button type="button" className="btn btn-primary" onClick={handleExportExcel}>
             <FileSpreadsheet size={16} />
-            <span>Export Excel (.xlsx)</span>
+            <span>Export Excel</span>
+          </button>
+          <button type="button" className="btn" onClick={handleExportCsv}>
+            <Download size={16} />
+            <span>Export CSV</span>
           </button>
         </div>
       </div>
@@ -150,10 +186,18 @@ export default function ReportsPage() {
           >
             Category Breakdown
           </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'insights' ? 'active' : ''}`}
+            onClick={() => setActiveTab('insights')}
+          >
+            <Sparkles size={14} />
+            <span>Smart Insights</span>
+          </button>
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          {activeTab === 'daily' && (
+          {(activeTab === 'daily' || activeTab === 'insights') && (
             <input type="month" className="input" value={month} onChange={(e) => setMonth(e.target.value)} />
           )}
           {activeTab === 'monthly' && (
@@ -176,13 +220,13 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {loading && (
+      {loading && !dailyData && (
         <div className="card">
           <TableSkeleton rows={5} />
         </div>
       )}
 
-      {!loading && activeTab === 'daily' && dailyData && (
+      {activeTab === 'daily' && dailyData && (
         <div className="animate-in">
           <div className="kpi-grid">
             <div className="card" style={{ padding: '16px 20px' }}>
@@ -206,38 +250,16 @@ export default function ReportsPage() {
           </div>
 
           <div className="card">
-            <div style={{ width: '100%', height: 310, marginBottom: 18 }}>
-              <ResponsiveContainer>
-                <AreaChart data={dailyData.days}>
-                  <defs>
-                    <linearGradient id="repInGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="repOutGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#fb7185" stopOpacity={0.32} />
-                      <stop offset="100%" stopColor="#fb7185" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="dayOfMonth" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border-strong)',
-                      borderRadius: 12,
-                    }}
-                    formatter={(val) => formatCurrency(val, currency)}
-                  />
-                  <Legend />
-                  <Area type="monotone" dataKey="income" name="Daily Income" stroke="#10b981" strokeWidth={2.4} fill="url(#repInGrad)" />
-                  <Area type="monotone" dataKey="expense" name="Daily Expense" stroke="#fb7185" strokeWidth={2.4} fill="url(#repOutGrad)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <CashflowChart
+              data={dailyData.days}
+              xKey="dayOfMonth"
+              currency={currency}
+              title={`Daily Flow — ${dailyData.month}`}
+              subtitle="Hover any day to see exact inflow, outflow & net delta"
+              height={310}
+            />
 
-            <div className="table-wrap cc-scroll" style={{ maxHeight: 340 }}>
+            <div className="table-wrap cc-scroll" style={{ maxHeight: 340, marginTop: 18 }}>
               <table>
                 <thead>
                   <tr>
@@ -267,7 +289,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {!loading && activeTab === 'monthly' && monthlyData && (
+      {activeTab === 'monthly' && monthlyData && (
         <div className="animate-in">
           <div className="kpi-grid">
             <div className="card" style={{ padding: '16px 20px' }}>
@@ -291,28 +313,17 @@ export default function ReportsPage() {
           </div>
 
           <div className="card">
-            <div style={{ width: '100%', height: 310, marginBottom: 18 }}>
-              <ResponsiveContainer>
-                <BarChart data={monthlyData.months}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border-strong)',
-                      borderRadius: 12,
-                    }}
-                    formatter={(val) => formatCurrency(val, currency)}
-                  />
-                  <Legend />
-                  <Bar dataKey="income" name="Monthly Income" fill="#10b981" radius={[7, 7, 0, 0]} />
-                  <Bar dataKey="expense" name="Monthly Expense" fill="#fb7185" radius={[7, 7, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <CashflowChart
+              data={monthlyData.months}
+              xKey="label"
+              currency={currency}
+              title={`Annual Trend — ${monthlyData.year}`}
+              subtitle="Switch between Area, Bar & Net Flow curves"
+              height={310}
+              defaultMode="bar"
+            />
 
-            <div className="table-wrap cc-scroll" style={{ maxHeight: 340 }}>
+            <div className="table-wrap cc-scroll" style={{ maxHeight: 340, marginTop: 18 }}>
               <table>
                 <thead>
                   <tr>
@@ -343,7 +354,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {!loading && activeTab === 'category' && categoryData && (
+      {activeTab === 'category' && categoryData && (
         <div className="grid-2 animate-in">
           <div className="card" style={{ position: 'relative' }}>
             <h3 style={{ marginTop: 0 }}>Expense Distribution</h3>
@@ -393,10 +404,7 @@ export default function ReportsPage() {
                 <div key={c.categoryId}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        className="badge"
-                        style={{ background: `${c.color}20`, color: c.color }}
-                      >
+                      <span className="badge" style={{ background: `${c.color}20`, color: c.color }}>
                         {c.categoryName}
                       </span>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -416,6 +424,154 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+
+      {activeTab === 'insights' && insights && (
+        <div className="animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="master-balance-card" style={{ padding: '24px 28px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+              <div>
+                <span
+                  className="badge"
+                  style={{ background: 'rgba(16,185,129,0.2)', color: '#6ee7b7', marginBottom: 10 }}
+                >
+                  <Sparkles size={13} />
+                  <span>PERSONAL FINANCE WRAPPED</span>
+                </span>
+                <h2 style={{ margin: '6px 0 4px', fontSize: '1.55rem' }}>
+                  {insights.wrapped.persona?.emoji} {insights.wrapped.monthLabel}: {insights.wrapped.persona?.title}
+                </h2>
+                <p style={{ margin: 0, opacity: 0.78, fontSize: '0.9rem' }}>
+                  {insights.wrapped.persona?.tagline}
+                </p>
+              </div>
+              <button type="button" className="btn btn-wrapped" onClick={() => setWrappedOpen(true)}>
+                <Sparkles size={15} />
+                <span>Play Interactive Story</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="kpi-icon-box" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
+                    <Droplets size={18} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Money Leak Detector</h3>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      Small, frequent debits compounding over 60 days
+                    </div>
+                  </div>
+                </div>
+                <span className="badge badge-debit tabular">
+                  {formatCurrency(insights.moneyLeaks.annualizedDrain, currency)}/yr
+                </span>
+              </div>
+
+              {insights.moneyLeaks.leaks.length === 0 ? (
+                <EmptyState
+                  icon={Droplets}
+                  title="No money leaks spotted"
+                  subtitle="No frequent small recurring debits detected in the last 60 days."
+                />
+              ) : (
+                <div className="cc-scroll" style={{ maxHeight: 320, paddingRight: 6, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {insights.moneyLeaks.leaks.map((leak) => (
+                    <div
+                      key={leak.name}
+                      style={{
+                        padding: 13,
+                        borderRadius: 14,
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{leak.name}</div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {leak.count} taps • avg {formatCurrency(leak.avgAmount, currency)} each
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div className="tabular text-debit" style={{ fontWeight: 800 }}>
+                            {formatCurrency(leak.totalAmount, currency)}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--warning)', fontWeight: 700 }}>
+                            ~{formatCurrency(leak.annualizedImpact, currency)}/yr
+                          </div>
+                        </div>
+                      </div>
+                      <div className="progress-track">
+                        <div className="progress-fill" style={{ width: `${leak.sharePct}%`, background: leak.categoryColor || '#f59e0b' }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="kpi-icon-box" style={{ background: 'var(--debit-soft)', color: 'var(--debit)' }}>
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Unusual Spending Alerts</h3>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      Spikes compared to your baseline behavior
+                    </div>
+                  </div>
+                </div>
+                <span className="badge badge-neutral">
+                  {insights.unusualAlerts.length} active
+                </span>
+              </div>
+
+              {insights.unusualAlerts.length === 0 ? (
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="Spending looks steady"
+                  subtitle="No unusual daily spikes, outliers, or category surges detected right now."
+                />
+              ) : (
+                <div className="cc-scroll" style={{ maxHeight: 320, paddingRight: 6, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {insights.unusualAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className="alert-banner-unusual"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong>{alert.title}</strong>
+                          <span className="badge badge-debit">{alert.ratioLabel}</span>
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                          {alert.message}
+                        </div>
+                      </div>
+                      <strong className="tabular text-debit">
+                        {formatCurrency(alert.amount, currency)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <FinanceWrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        wrapped={insights?.wrapped}
+        currency={currency}
+      />
     </div>
   );
 }

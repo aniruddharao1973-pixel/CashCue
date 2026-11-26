@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { detectCategory } = require('../services/categoryDetector');
+const { publishUserEvent } = require('../services/realtimeBus');
 
 function serializeTransaction(r) {
   return {
@@ -241,7 +242,9 @@ async function createTransaction(req, res, next) {
       [rows[0].id]
     );
 
-    return res.status(201).json({ transaction: serializeTransaction(detail.rows[0]) });
+    const created = serializeTransaction(detail.rows[0]);
+    await publishUserEvent(userId, { kind: 'transaction_created', transaction: created });
+    return res.status(201).json({ transaction: created });
   } catch (err) {
     return next(err);
   }
@@ -358,7 +361,9 @@ async function updateTransaction(req, res, next) {
       [txId]
     );
 
-    return res.json({ transaction: serializeTransaction(detail.rows[0]) });
+    const updated = serializeTransaction(detail.rows[0]);
+    await publishUserEvent(userId, { kind: 'transaction_updated', transaction: updated });
+    return res.json({ transaction: updated });
   } catch (err) {
     return next(err);
   }
@@ -373,6 +378,7 @@ async function deleteTransaction(req, res, next) {
     if (rowCount === 0) {
       return res.status(404).json({ error: 'Transaction not found' });
     }
+    await publishUserEvent(req.user.id, { kind: 'transaction_deleted', transactionId: Number(req.params.id) });
     return res.json({ message: 'Transaction deleted successfully' });
   } catch (err) {
     return next(err);

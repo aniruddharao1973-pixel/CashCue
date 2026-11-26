@@ -7,12 +7,13 @@ import {
   BellRing,
   Copy,
   Edit2,
+  FileText,
   Trash2,
 } from 'lucide-react';
-import { bankApi, categoryApi, transactionApi } from '../api/client';
+import { bankApi, categoryApi, reportApi, transactionApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDateTime } from '../utils/format';
+import { downloadBlob, formatCurrency, formatDateTime } from '../utils/format';
 import { TableSkeleton } from '../components/Skeleton';
 import TransactionModal from '../components/TransactionModal';
 
@@ -84,6 +85,18 @@ export default function TransactionDetailPage() {
     toast.success('UPI Reference copied');
   };
 
+  const handleExportPdf = async () => {
+    if (!tx) return;
+    try {
+      const day = tx.transactionDate ? new Date(tx.transactionDate).toISOString().slice(0, 10) : undefined;
+      const blob = await reportApi.exportPdf({ startDate: day, endDate: day });
+      downloadBlob(blob, `cashcue-receipt-${tx.id}.pdf`);
+      toast.success('Exported PDF receipt statement');
+    } catch {
+      toast.error('Failed to export PDF');
+    }
+  };
+
   if (loading) {
     return (
       <div className="card">
@@ -113,6 +126,10 @@ export default function TransactionDetailPage() {
           <span>Back to Ledger</span>
         </button>
         <div style={{ display: 'flex', gap: 10 }}>
+          <button type="button" className="btn" onClick={handleExportPdf}>
+            <FileText size={16} />
+            <span>Export PDF</span>
+          </button>
           <button type="button" className="btn" onClick={() => setEditOpen(true)}>
             <Edit2 size={16} />
             <span>Edit Receipt</span>

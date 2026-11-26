@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Edit2, Landmark, Plus, Trash2, X } from 'lucide-react';
 import { bankApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLiveSync } from '../context/LiveSyncContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/format';
 import BankCardVisual from '../components/BankCardVisual';
@@ -11,6 +12,7 @@ import { CardSkeleton } from '../components/Skeleton';
 
 export default function BankAccountsPage() {
   const { user } = useAuth();
+  const { syncTick } = useLiveSync();
   const toast = useToast();
   const currency = user?.currency || 'INR';
   const navigate = useNavigate();
@@ -27,22 +29,26 @@ export default function BankAccountsPage() {
     trackingEnabled: true,
   });
 
-  const loadBanks = useCallback(async () => {
-    setLoading(true);
+  const loadBanks = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const res = await bankApi.list();
       setBanks(res.banks || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load bank accounts');
+      if (!silent) setError(err.response?.data?.error || 'Failed to load bank accounts');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadBanks();
+    loadBanks(false);
   }, [loadBanks]);
+
+  useEffect(() => {
+    if (syncTick > 0) loadBanks(true);
+  }, [syncTick, loadBanks]);
 
   const openModal = (bank = null) => {
     setEditing(bank);

@@ -10,6 +10,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.text.TextUtils
 import android.util.Log
+import com.cashcue.app.data.LiveSyncBus
+import com.cashcue.app.data.LiveSyncEvent
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.NotificationIngestRequest
 import com.cashcue.app.data.remote.ApiClient
@@ -127,6 +129,18 @@ class BankNotificationListenerService : NotificationListenerService() {
                     val res = ApiClient.getService(session).ingestNotification(req)
                     session.lastNotificationLog = "$label -> ${res.status}"
                     Log.i(TAG, "Ingested $label status=${res.status}")
+                    res.transaction?.let { tx ->
+                        LiveSyncBus.emit(
+                            LiveSyncEvent(
+                                transactionId = tx.id,
+                                type = tx.type,
+                                amount = tx.amount,
+                                counterparty = tx.counterparty,
+                                bankName = tx.bankName,
+                                showBanner = res.processed
+                            )
+                        )
+                    }
                     return true
                 } catch (e: Exception) {
                     lastError = e.message ?: "network error"
@@ -151,6 +165,18 @@ class BankNotificationListenerService : NotificationListenerService() {
                     try {
                         val res = api.ingestNotification(item)
                         session.lastNotificationLog = "Flushed queued: ${item.title} -> ${res.status}"
+                        res.transaction?.let { tx ->
+                            LiveSyncBus.emit(
+                                LiveSyncEvent(
+                                    transactionId = tx.id,
+                                    type = tx.type,
+                                    amount = tx.amount,
+                                    counterparty = tx.counterparty,
+                                    bankName = tx.bankName,
+                                    showBanner = res.processed
+                                )
+                            )
+                        }
                     } catch (_: Exception) {
                         remaining.add(item)
                     }

@@ -1,5 +1,7 @@
 const ExcelJS = require('exceljs');
 const { query } = require('../config/db');
+const { buildStatementPdf } = require('../services/pdfGenerator');
+const { computeUserInsights } = require('../services/insightsEngine');
 
 async function getDailyReport(req, res, next) {
   try {
@@ -302,10 +304,42 @@ async function exportExcel(req, res, next) {
   }
 }
 
+async function exportPdf(req, res, next) {
+  try {
+    const [rows, userRes] = await Promise.all([
+      fetchTransactionsForExport(req.user.id, req.query || {}),
+      query('SELECT full_name, email FROM users WHERE id = $1', [req.user.id]),
+    ]);
+    const userRow = userRes.rows[0] || {};
+    const pdfBuffer = buildStatementPdf({
+      user: { fullName: userRow.full_name || 'User', email: userRow.email || '' },
+      rows,
+      filters: req.query || {},
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="cashcue-statement.pdf"');
+    return res.send(pdfBuffer);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getInsights(req, res, next) {
+  try {
+    const insights = await computeUserInsights(req.user.id, req.query?.month);
+    return res.json(insights);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getDailyReport,
   getMonthlyReport,
   getCategoryReport,
   exportCsv,
   exportExcel,
+  exportPdf,
+  getInsights,
 };

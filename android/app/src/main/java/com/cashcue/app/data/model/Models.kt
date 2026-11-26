@@ -251,3 +251,104 @@ data class MessageResponse(
     val message: String = "",
     @SerializedName("restoredTransactions") val restoredTransactions: Int = 0
 )
+
+data class SyncVersionResponse(
+    val version: String = "",
+    val count: Int = 0,
+    val latestTransaction: LatestTxPreviewDto? = null
+)
+
+data class LatestTxPreviewDto(
+    val id: Int = 0,
+    val type: String = "debit",
+    val amount: Double = 0.0,
+    val counterparty: String = "",
+    val bankName: String = "",
+    val categoryName: String = "Others",
+    val transactionDate: String = ""
+)
+
+data class InsightsResponse(
+    val moneyLeaks: MoneyLeaksSummaryDto = MoneyLeaksSummaryDto(),
+    val unusualAlerts: List<UnusualAlertDto> = emptyList(),
+    val wrapped: WrappedSummaryDto = WrappedSummaryDto()
+)
+
+data class MoneyLeaksSummaryDto(
+    val totalLeaked: Double = 0.0,
+    val annualizedDrain: Double = 0.0,
+    val leaks: List<MoneyLeakItemDto> = emptyList()
+)
+
+data class MoneyLeakItemDto(
+    val name: String = "",
+    val categoryName: String = "",
+    val categoryColor: String = "#f59e0b",
+    val count: Int = 0,
+    val avgAmount: Double = 0.0,
+    val totalAmount: Double = 0.0,
+    val annualizedImpact: Double = 0.0,
+    val sharePct: Int = 0
+)
+
+data class UnusualAlertDto(
+    val id: String = "",
+    val severity: String = "medium",
+    val title: String = "",
+    val message: String = "",
+    val ratioLabel: String = "",
+    val amount: Double = 0.0
+)
+
+data class WrappedSummaryDto(
+    val month: String = "",
+    val monthLabel: String = "",
+    val totalIncome: Double = 0.0,
+    val totalExpense: Double = 0.0,
+    val netSavings: Double = 0.0,
+    val savingsRate: Int = 0,
+    val transactionCount: Int = 0,
+    val autoTrackedPct: Int = 0,
+    val topCategory: WrappedCategoryDto? = null,
+    val topMerchant: WrappedMerchantDto? = null,
+    val biggestSpend: WrappedBiggestDto? = null,
+    val peakDayOfWeek: WrappedPeakDayDto? = null,
+    val avgTransactionAmount: Double = 0.0,
+    val moneyLeakMonthly: Double = 0.0,
+    val topCategories: List<WrappedCategoryDto> = emptyList(),
+    val persona: WrappedPersonaDto = WrappedPersonaDto()
+)
+
+data class WrappedCategoryDto(
+    val name: String = "",
+    val color: String = "#10b981",
+    val amount: Double = 0.0,
+    val count: Int = 0,
+    val percentage: Int = 0
+)
+
+data class WrappedMerchantDto(
+    val name: String = "",
+    val amount: Double = 0.0,
+    val count: Int = 0
+)
+
+data class WrappedBiggestDto(
+    val counterparty: String = "",
+    val amount: Double = 0.0,
+    val categoryName: String = "",
+    val date: String = ""
+)
+
+data class WrappedPeakDayDto(
+    val day: String = "",
+    val amount: Double = 0.0,
+    val count: Int = 0
+)
+
+data class WrappedPersonaDto(
+    val title: String = "Balanced Flow",
+    val emoji: String = "💎",
+    val tagline: String = "",
+    val accent: String = "#10b981"
+)

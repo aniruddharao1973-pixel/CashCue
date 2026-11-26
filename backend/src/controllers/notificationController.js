@@ -1,6 +1,7 @@
 const { query } = require('../config/db');
 const { parseBankNotification } = require('../services/notificationParser');
 const { detectCategory } = require('../services/categoryDetector');
+const { publishUserEvent } = require('../services/realtimeBus');
 
 async function logNotification({ userId, packageName, title, body, status, reason, transactionId = null }) {
   await query(
@@ -196,28 +197,30 @@ function isBankPlusUpiCompanionPair(existing, incoming) {
         [existing.id]
       );
       const row = mergedRes.rows[0];
+      const mergedTx = {
+        id: row.id,
+        type: row.type,
+        amount: Number(row.amount),
+        bankAccountId: row.bank_account_id,
+        bankName: row.bank_name,
+        accountNumberMasked: row.account_number_masked,
+        categoryId: row.category_id,
+        categoryName: row.category_name || 'Others',
+        categoryColor: row.category_color || '#64748b',
+        transactionDate: row.transaction_date,
+        upiReference: row.upi_reference,
+        counterparty: row.counterparty,
+        paymentApp: row.payment_app,
+        description: row.description,
+        source: row.source,
+        rawNotification: row.raw_notification,
+      };
+      await publishUserEvent(userId, { kind: 'transaction_updated', transaction: mergedTx });
       return res.status(200).json({
         processed: false,
         status: 'duplicate',
         reason: 'Merged companion app notification',
-        transaction: {
-          id: row.id,
-          type: row.type,
-          amount: Number(row.amount),
-          bankAccountId: row.bank_account_id,
-          bankName: row.bank_name,
-          accountNumberMasked: row.account_number_masked,
-          categoryId: row.category_id,
-          categoryName: row.category_name || 'Others',
-          categoryColor: row.category_color || '#64748b',
-          transactionDate: row.transaction_date,
-          upiReference: row.upi_reference,
-          counterparty: row.counterparty,
-          paymentApp: row.payment_app,
-          description: row.description,
-          source: row.source,
-          rawNotification: row.raw_notification,
-        },
+        transaction: mergedTx,
       });
     }
 
@@ -266,28 +269,30 @@ function isBankPlusUpiCompanionPair(existing, incoming) {
         [tx.id]
       );
       const row = detailRes.rows[0];
+      const createdTx = {
+        id: row.id,
+        type: row.type,
+        amount: Number(row.amount),
+        bankAccountId: row.bank_account_id,
+        bankName: row.bank_name,
+        accountNumberMasked: row.account_number_masked,
+        categoryId: row.category_id,
+        categoryName: row.category_name || 'Others',
+        categoryColor: row.category_color || '#64748b',
+        transactionDate: row.transaction_date,
+        upiReference: row.upi_reference,
+        counterparty: row.counterparty,
+        paymentApp: row.payment_app,
+        description: row.description,
+        source: row.source,
+        rawNotification: row.raw_notification,
+      };
+      await publishUserEvent(userId, { kind: 'transaction_created', transaction: createdTx });
 
       return res.status(201).json({
         processed: true,
         status: 'processed',
-        transaction: {
-          id: row.id,
-          type: row.type,
-          amount: Number(row.amount),
-          bankAccountId: row.bank_account_id,
-          bankName: row.bank_name,
-          accountNumberMasked: row.account_number_masked,
-          categoryId: row.category_id,
-          categoryName: row.category_name || 'Others',
-          categoryColor: row.category_color || '#64748b',
-          transactionDate: row.transaction_date,
-          upiReference: row.upi_reference,
-          counterparty: row.counterparty,
-          paymentApp: row.payment_app,
-          description: row.description,
-          source: row.source,
-          rawNotification: row.raw_notification,
-        },
+        transaction: createdTx,
       });
     } catch (insertErr) {
       if (insertErr.code === '23505') {

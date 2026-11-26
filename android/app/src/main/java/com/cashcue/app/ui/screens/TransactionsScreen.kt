@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.cashcue.app.data.LiveSyncBus
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.BankAccountDto
 import com.cashcue.app.data.model.CategoryDto
@@ -35,11 +37,13 @@ import com.cashcue.app.data.model.TransactionTotals
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.components.EmptyStateCard
+import com.cashcue.app.ui.components.ExportFormatSheet
 import com.cashcue.app.ui.components.ListSkeleton
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.components.TransactionFeedRow
 import com.cashcue.app.ui.dateGroupLabel
 import com.cashcue.app.ui.formatInr
+import com.cashcue.app.ui.saveAndShareExportFile
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
 import kotlinx.coroutines.launch
@@ -64,10 +68,11 @@ fun TransactionsScreen(
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         scope.launch {
-            loading = true
+            if (!silent && transactions.isEmpty()) loading = true
             try {
                 BankNotificationListenerService.flushPending(context)
                 val api = ApiClient.getService(sessionManager)
@@ -89,10 +94,16 @@ fun TransactionsScreen(
 
     LaunchedEffect(selectedType, bankFilterId) { load() }
 
+    LaunchedEffect(Unit) {
+        LiveSyncBus.events.collect {
+            load(silent = true)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                load()
+                load(silent = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -120,12 +131,22 @@ fun TransactionsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Ledger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    text = "${transactions.size} entries",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column {
+                    Text("Ledger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = "${transactions.size} entries",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showExportSheet = true },
+                    shape = RoundedCornerShape(13.dp)
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export", fontWeight = FontWeight.Bold)
+                }
             }
 
             Card(
@@ -268,9 +289,54 @@ fun TransactionsScreen(
                         ApiClient.getService(sessionManager).createTransaction(req)
                         showAddSheet = false
                         onShowToast("Transaction added", ToastType.SUCCESS)
-                        load()
+                        load(silent = true)
                     } catch (e: Exception) {
                         onShowToast(e.message ?: "Failed to save transaction", ToastType.ERROR)
+                    }
+                }
+            }
+        )
+    }
+
+    if (showExportSheet) {
+        ExportFormatSheet(
+            onDismiss = { showExportSheet = false },
+            onExportPdf = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportPdf().body() ?: return@launch
+                        saveAndShareExportFile(context, body, "cashcue-statement.pdf", "application/pdf", "Export PDF Statement")
+                        onShowToast("PDF Statement ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "PDF export failed", ToastType.ERROR)
+                    }
+                }
+            },
+            onExportExcel = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportExcel().body() ?: return@launch
+                        saveAndShareExportFile(
+                            context,
+                            body,
+                            "cashcue-transactions.xlsx",
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "Export Excel"
+                        )
+                        onShowToast("Excel (.xlsx) ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "Excel export failed", ToastType.ERROR)
+                    }
+                }
+            },
+            onExportCsv = {
+                scope.launch {
+                    try {
+                        val body = ApiClient.getService(sessionManager).exportCsv().body() ?: return@launch
+                        saveAndShareExportFile(context, body, "cashcue-transactions.csv", "text/csv", "Export CSV")
+                        onShowToast("CSV ready", ToastType.SUCCESS)
+                    } catch (e: Exception) {
+                        onShowToast(e.message ?: "CSV export failed", ToastType.ERROR)
                     }
                 }
             }

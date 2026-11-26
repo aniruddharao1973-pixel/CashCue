@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Edit2, Plus, Tag, Trash2, X } from 'lucide-react';
 import { categoryApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLiveSync } from '../context/LiveSyncContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/format';
 import { CardSkeleton } from '../components/Skeleton';
@@ -19,6 +20,7 @@ const COLOR_PRESETS = [
 
 export default function CategoriesPage() {
   const { user } = useAuth();
+  const { syncTick } = useLiveSync();
   const toast = useToast();
   const currency = user?.currency || 'INR';
 
@@ -29,22 +31,26 @@ export default function CategoriesPage() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: '', color: '#10b981', icon: 'tag', keywords: '' });
 
-  const loadCategories = useCallback(async () => {
-    setLoading(true);
+  const loadCategories = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const res = await categoryApi.list();
       setCategories(res.categories || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load categories');
+      if (!silent) setError(err.response?.data?.error || 'Failed to load categories');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadCategories();
+    loadCategories(false);
   }, [loadCategories]);
+
+  useEffect(() => {
+    if (syncTick > 0) loadCategories(true);
+  }, [syncTick, loadCategories]);
 
   const openModal = (cat = null) => {
     setEditing(cat);

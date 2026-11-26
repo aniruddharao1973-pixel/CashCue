@@ -83,8 +83,20 @@ interface ApiService {
     @GET("reports/categories")
     suspend fun getCategoryReport(@Query("type") type: String = "debit"): CategoryReportResponse
 
+    @GET("reports/insights")
+    suspend fun getInsights(@Query("month") month: String? = null): InsightsResponse
+
     @GET("reports/export/csv")
     suspend fun exportCsv(): Response<ResponseBody>
+
+    @GET("reports/export/excel")
+    suspend fun exportExcel(): Response<ResponseBody>
+
+    @GET("reports/export/pdf")
+    suspend fun exportPdf(): Response<ResponseBody>
+
+    @GET("events/version")
+    suspend fun getSyncVersion(): SyncVersionResponse
 
     @GET("settings")
     suspend fun getSettings(): SettingsResponse

@@ -5,6 +5,8 @@ const {
   getCategoryReport,
   exportCsv,
   exportExcel,
+  exportPdf,
+  getInsights,
 } = require('../controllers/reportController');
 const { authMiddleware } = require('../middleware/auth');
 
@@ -14,7 +16,9 @@ router.use(authMiddleware);
 router.get('/daily', getDailyReport);
 router.get('/monthly', getMonthlyReport);
 router.get('/categories', getCategoryReport);
+router.get('/insights', getInsights);
 router.get('/export/csv', exportCsv);
 router.get('/export/excel', exportExcel);
+router.get('/export/pdf', exportPdf);
 
 module.exports = router;

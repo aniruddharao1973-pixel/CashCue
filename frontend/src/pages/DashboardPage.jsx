@@ -1,40 +1,34 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   ChevronRight,
   Landmark,
   Plus,
+  Sparkles,
   TrendingDown,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { bankApi, categoryApi, dashboardApi } from '../api/client';
+import { bankApi, categoryApi, dashboardApi, reportApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLiveSync } from '../context/LiveSyncContext';
 import { formatCurrency, formatDateTime } from '../utils/format';
 import AnimatedNumber from '../components/AnimatedNumber';
 import AvatarBadge from '../components/AvatarBadge';
 import BankCardVisual from '../components/BankCardVisual';
+import CashflowChart from '../components/CashflowChart';
 import EmptyState from '../components/EmptyState';
+import FinanceWrappedModal from '../components/FinanceWrappedModal';
 import { KpiSkeletonGrid } from '../components/Skeleton';
 import TransactionDrawer from '../components/TransactionDrawer';
 import TransactionModal from '../components/TransactionModal';
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { syncTick, lastTxId } = useLiveSync();
   const navigate = useNavigate();
   const outlet = useOutletContext() || {};
   const currency = user?.currency || 'INR';
@@ -42,38 +36,49 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState(null);
   const [banks, setBanks] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [balancePeriod, setBalancePeriod] = useState('all'); // all | month | today
-  const [chartMode, setChartMode] = useState('area'); // area | bar
-
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
   const [selectedTx, setSelectedTx] = useState(null);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const hasLoadedOnceRef = useRef(false);
+
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
-      const [sumData, bankData, catData] = await Promise.all([
+      const [sumData, bankData, catData, insightsData] = await Promise.all([
         dashboardApi.summary(),
         bankApi.list(),
         categoryApi.list(),
+        reportApi.insights().catch(() => null),
       ]);
       setSummary(sumData);
       setBanks(bankData.banks || []);
       setCategories(catData.categories || []);
+      if (insightsData) setInsights(insightsData);
+      hasLoadedOnceRef.current = true;
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load dashboard');
+      if (!silent) setError(err.response?.data?.error || 'Failed to load dashboard');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, [loadData, outlet.refreshToken]);
+
+  useEffect(() => {
+    if (syncTick > 0 && hasLoadedOnceRef.current) {
+      loadData(true);
+    }
+  }, [syncTick, loadData]);
 
   const activePeriodStats = useMemo(() => {
     if (!summary) return { income: 0, expense: 0, net: 0, label: 'All-Time Net Flow' };
@@ -110,10 +115,11 @@ export default function DashboardPage() {
     return [...categories]
       .filter((c) => Number(c.totalAmount || 0) > 0)
       .sort((a, b) => Number(b.totalAmount || 0) - Number(a.totalAmount || 0))
-      .slice(0, 5);
+      .slice(0, 6);
   }, [categories]);
 
   const topCatMax = Math.max(1, ...topCategories.map((c) => Number(c.totalAmount || 0)));
+  const topAlert = insights?.unusualAlerts?.[0] || null;
 
   return (
     <div>
@@ -123,10 +129,20 @@ export default function DashboardPage() {
             Welcome back, {user?.fullName?.split(' ')[0] || 'Tracker'}
           </h1>
           <p className="page-subtitle">
-            Real-time notification capture, cashflow pulse &amp; linked bank telemetry
+            Auto-syncing bank &amp; UPI cashflow pulse, leak detection &amp; live telemetry
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {insights?.wrapped && (
+            <button
+              type="button"
+              className="btn btn-wrapped"
+              onClick={() => setWrappedOpen(true)}
+            >
+              <Sparkles size={15} />
+              <span>Monthly Wrapped</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -142,6 +158,39 @@ export default function DashboardPage() {
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
+
+      {topAlert && (
+        <div className="alert-banner-unusual">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                background: 'rgba(245, 158, 11, 0.2)',
+                color: 'var(--warning)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AlertTriangle size={19} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                {topAlert.title} ({topAlert.ratioLabel})
+              </div>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                {topAlert.message}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/reports')}>
+            <span>Inspect Insights</span>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      )}
 
       {loading && !summary ? (
         <KpiSkeletonGrid />
@@ -338,13 +387,7 @@ export default function DashboardPage() {
                   Today&apos;s Pulse
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div
-                    style={{
-                      padding: 12,
-                      borderRadius: 14,
-                      background: 'var(--credit-soft)',
-                    }}
-                  >
+                  <div style={{ padding: 12, borderRadius: 14, background: 'var(--credit-soft)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 700, color: 'var(--credit)' }}>
                       <TrendingUp size={14} />
                       <span>Today In</span>
@@ -353,13 +396,7 @@ export default function DashboardPage() {
                       {formatCurrency(summary?.todayIncome || 0, currency)}
                     </div>
                   </div>
-                  <div
-                    style={{
-                      padding: 12,
-                      borderRadius: 14,
-                      background: 'var(--debit-soft)',
-                    }}
-                  >
+                  <div style={{ padding: 12, borderRadius: 14, background: 'var(--debit-soft)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 700, color: 'var(--debit)' }}>
                       <TrendingDown size={14} />
                       <span>Today Out</span>
@@ -375,97 +412,13 @@ export default function DashboardPage() {
 
           <div className="bento-mid">
             <div className="card animate-in stagger-2">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-                <div>
-                  <h3 style={{ margin: 0 }}>Cashflow Velocity</h3>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Last 6 months inflow vs outflow trajectory
-                  </div>
-                </div>
-
-                <div className="tabs">
-                  <button
-                    type="button"
-                    className={`tab-btn ${chartMode === 'area' ? 'active' : ''}`}
-                    onClick={() => setChartMode('area')}
-                  >
-                    Area
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab-btn ${chartMode === 'bar' ? 'active' : ''}`}
-                    onClick={() => setChartMode('bar')}
-                  >
-                    Bar
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ width: '100%', height: 295 }}>
-                <ResponsiveContainer>
-                  {chartMode === 'area' ? (
-                    <AreaChart data={summary?.monthlyChart || []}>
-                      <defs>
-                        <linearGradient id="areaInGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#10b981" stopOpacity={0.36} />
-                          <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="areaOutGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#fb7185" stopOpacity={0.32} />
-                          <stop offset="100%" stopColor="#fb7185" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                      <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                      <Tooltip
-                        contentStyle={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border-strong)',
-                          borderRadius: 14,
-                          boxShadow: 'var(--shadow)',
-                        }}
-                        formatter={(val) => formatCurrency(val, currency)}
-                      />
-                      <Legend />
-                      <Area
-                        type="monotone"
-                        dataKey="income"
-                        name="Income"
-                        stroke="#10b981"
-                        strokeWidth={2.5}
-                        fill="url(#areaInGrad)"
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="expense"
-                        name="Expense"
-                        stroke="#fb7185"
-                        strokeWidth={2.5}
-                        fill="url(#areaOutGrad)"
-                      />
-                    </AreaChart>
-                  ) : (
-                    <BarChart data={summary?.monthlyChart || []} barGap={6}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                      <YAxis stroke="var(--text-muted)" fontSize={12} axisLine={false} tickLine={false} />
-                      <Tooltip
-                        contentStyle={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border-strong)',
-                          borderRadius: 14,
-                          boxShadow: 'var(--shadow)',
-                        }}
-                        formatter={(val) => formatCurrency(val, currency)}
-                      />
-                      <Legend />
-                      <Bar dataKey="income" name="Income" fill="#10b981" radius={[7, 7, 0, 0]} />
-                      <Bar dataKey="expense" name="Expense" fill="#fb7185" radius={[7, 7, 0, 0]} />
-                    </BarChart>
-                  )}
-                </ResponsiveContainer>
-              </div>
+              <CashflowChart
+                data={summary?.monthlyChart || []}
+                xKey="label"
+                currency={currency}
+                title="Cashflow Velocity"
+                subtitle="Last 6 months inflow, outflow & net delta trajectory"
+              />
             </div>
 
             <div className="card animate-in stagger-3">
@@ -473,7 +426,7 @@ export default function DashboardPage() {
                 <div>
                   <h3 style={{ margin: 0 }}>Top Spending Buckets</h3>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Auto-classified merchants
+                    Auto-classified merchants &amp; leaks
                   </div>
                 </div>
                 <button type="button" className="btn btn-sm" onClick={() => navigate('/categories')}>
@@ -494,14 +447,7 @@ export default function DashboardPage() {
                       <div key={cat.id}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span
-                              style={{
-                                width: 9,
-                                height: 9,
-                                borderRadius: '50%',
-                                background: cat.color,
-                              }}
-                            />
+                            <span style={{ width: 9, height: 9, borderRadius: '50%', background: cat.color }} />
                             <span style={{ fontWeight: 700, fontSize: '0.86rem' }}>{cat.name}</span>
                             <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                               ({cat.transactionCount})
@@ -527,7 +473,7 @@ export default function DashboardPage() {
               <div>
                 <h3 style={{ margin: 0 }}>Live Activity Feed</h3>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Click any entry to inspect receipt or quick-recategorize
+                  Auto-updates instantaneously when bank or UPI payments hit
                 </div>
               </div>
               <button type="button" className="btn btn-sm" onClick={() => navigate('/transactions')}>
@@ -540,16 +486,17 @@ export default function DashboardPage() {
               <EmptyState
                 icon={Wallet}
                 title="No transactions yet"
-                subtitle="Make a UPI payment on your Android phone or simulate a bank notification here."
+                subtitle="Make a UPI payment on your Android phone or add a manual entry."
               />
             ) : (
               <div className="tx-feed-list cc-scroll" style={{ maxHeight: 420, paddingRight: 6 }}>
                 {summary.recentTransactions.map((tx) => {
                   const isCredit = tx.type === 'credit';
+                  const isFresh = lastTxId && tx.id === lastTxId;
                   return (
                     <div
                       key={tx.id}
-                      className="tx-row"
+                      className={`tx-row ${isFresh ? 'tx-live-flash' : ''}`}
                       onClick={() => setSelectedTx(tx)}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 13, minWidth: 0 }}>
@@ -616,23 +563,30 @@ export default function DashboardPage() {
         onClose={() => setSelectedTx(null)}
         onUpdated={(updated) => {
           setSelectedTx(updated);
-          loadData();
+          loadData(true);
         }}
         onEdit={(txToEdit) => {
           setSelectedTx(null);
           setEditingTx(txToEdit);
           setTxModalOpen(true);
         }}
-        onDeleted={() => loadData()}
+        onDeleted={() => loadData(true)}
       />
 
       <TransactionModal
         open={txModalOpen}
         onClose={() => setTxModalOpen(false)}
-        onSaved={loadData}
+        onSaved={() => loadData(true)}
         initialData={editingTx}
         banks={banks}
         categories={categories}
+      />
+
+      <FinanceWrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        wrapped={insights?.wrapped}
+        currency={currency}
       />
     </div>
   );
