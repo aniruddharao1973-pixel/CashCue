@@ -1,25 +1,37 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BellRing, Eye, EyeOff, Lock, PieChart, ShieldCheck, Wallet } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BellRing,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldOff,
+  Wallet,
+} from 'lucide-react';
 import { authApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
-const FEATURES = [
+const LIVE_FEED_PREVIEW = [
   {
-    icon: BellRing,
-    title: 'Instant Bank & UPI Detection',
-    desc: 'Captures real debits and credits from Android notifications automatically while filtering out OTPs and spam.',
+    type: 'debit',
+    title: 'SWIGGY • Kotak XX6272',
+    sub: 'Auto-tagged Food & Dining',
+    amount: '-₹450.00',
   },
   {
-    icon: PieChart,
-    title: 'Smart Categorization & Reports',
-    desc: 'Auto-classifies merchants across 10 categories with daily, monthly, CSV, and Excel insights.',
+    type: 'credit',
+    title: 'VAIBHAV VINOD • GPay + Kotak',
+    sub: 'Merged companion notification cleanly',
+    amount: '+₹2,500.00',
   },
   {
-    icon: ShieldCheck,
-    title: 'App PIN, Biometric & Cloud Sync',
-    desc: 'Synchronized securely across Web and Android with PIN lock and full JSON backup/restore.',
+    type: 'ignored',
+    title: 'Bank OTP Alert (654321)',
+    sub: 'Automatically filtered out',
+    amount: 'Ignored',
   },
 ];
 
@@ -62,80 +74,111 @@ export default function AuthPage() {
     <div className="auth-split">
       <section className="auth-hero">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div className="brand-icon">
-            <Wallet size={22} />
+          <div className="cc-brand-mark">
+            <Wallet size={21} strokeWidth={2.4} />
           </div>
-          <span style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
-            CashCue
-          </span>
+          <div>
+            <div className="display-font" style={{ fontSize: '1.3rem', fontWeight: 700, letterSpacing: '-0.03em' }}>
+              CashCue
+            </div>
+            <div style={{ fontSize: '0.7rem', color: '#34d399', fontWeight: 700, letterSpacing: '0.09em' }}>
+              OBSIDIAN FINTECH SUITE
+            </div>
+          </div>
         </div>
 
-        <div style={{ maxWidth: 460, position: 'relative', zIndex: 1 }}>
+        <div style={{ maxWidth: 500, position: 'relative', zIndex: 1 }}>
           <span
             className="badge"
             style={{
-              background: 'rgba(255,255,255,0.12)',
-              color: '#93c5fd',
+              background: 'rgba(16, 185, 129, 0.16)',
+              color: '#6ee7b7',
+              border: '1px solid rgba(16, 185, 129, 0.25)',
               marginBottom: 16,
             }}
           >
-            CASHCUE V1.0 • WEB &amp; ANDROID
+            <BellRing size={12} />
+            <span>ZERO-EFFORT BANK &amp; UPI TRACKING</span>
           </span>
-          <h1 style={{ fontSize: '2.35rem', lineHeight: 1.15, margin: '0 0 14px', fontWeight: 800 }}>
-            Every bank debit &amp; credit, tracked effortlessly.
+          <h1 style={{ fontSize: '2.55rem', lineHeight: 1.12, margin: '0 0 14px', fontWeight: 700, letterSpacing: '-0.03em' }}>
+            Every debit &amp; credit captured the second it hits.
           </h1>
-          <p style={{ margin: '0 0 32px', opacity: 0.78, fontSize: '1rem' }}>
-            Automated notification tracking synchronized across your Android device and web dashboard in real time.
+          <p style={{ margin: '0 0 28px', color: 'rgba(248, 250, 252, 0.72)', fontSize: '0.98rem' }}>
+            Your Android notifications transform into categorized cashflow analytics, bank card balances, and exportable reports in real time.
           </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {FEATURES.map((f) => {
-              const Icon = f.icon;
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+            {LIVE_FEED_PREVIEW.map((item) => {
+              const isCredit = item.type === 'credit';
+              const isDebit = item.type === 'debit';
               return (
-                <div key={f.title} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-                  <div
+                <div key={item.title} className="mock-notif-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 10,
+                        background: isCredit
+                          ? 'rgba(16, 185, 129, 0.2)'
+                          : isDebit
+                            ? 'rgba(251, 113, 133, 0.2)'
+                            : 'rgba(148, 163, 184, 0.16)',
+                        color: isCredit ? '#34d399' : isDebit ? '#fb7185' : '#94a3b8',
+                        display: 'grid',
+                        placeItems: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {isCredit ? (
+                        <ArrowDownLeft size={18} />
+                      ) : isDebit ? (
+                        <ArrowUpRight size={18} />
+                      ) : (
+                        <ShieldOff size={17} />
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{item.title}</div>
+                      <div style={{ fontSize: '0.76rem', color: 'rgba(248, 250, 252, 0.62)' }}>{item.sub}</div>
+                    </div>
+                  </div>
+                  <span
+                    className="mono"
                     style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 12,
-                      background: 'rgba(255,255,255,0.1)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
+                      fontWeight: 700,
+                      fontSize: '0.86rem',
+                      color: isCredit ? '#34d399' : isDebit ? '#fb7185' : '#94a3b8',
                     }}
                   >
-                    <Icon size={19} />
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>{f.title}</div>
-                    <div style={{ fontSize: '0.84rem', opacity: 0.72 }}>{f.desc}</div>
-                  </div>
+                    {item.amount}
+                  </span>
                 </div>
               );
             })}
           </div>
         </div>
 
-        <div style={{ fontSize: '0.8rem', opacity: 0.6, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ fontSize: '0.8rem', color: 'rgba(248, 250, 252, 0.56)', display: 'flex', alignItems: 'center', gap: 7 }}>
           <Lock size={14} />
-          <span>Encrypted JWT authentication &amp; PostgreSQL persistence</span>
+          <span>Encrypted JWT authentication, App PIN Vault &amp; PostgreSQL sync</span>
         </div>
       </section>
 
       <section style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
         <div className="card animate-in" style={{ width: '100%', maxWidth: 430, padding: 30 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-            <div className="brand-icon">
-              <Wallet size={20} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 22 }}>
+            <div className="cc-brand-mark">
+              <Wallet size={20} strokeWidth={2.4} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontWeight: 800 }}>
-                {mode === 'login' ? 'Welcome back' : 'Create account'}
+              <h2 style={{ margin: 0, fontWeight: 700 }}>
+                {mode === 'login' ? 'Sign in to CashCue' : 'Create your account'}
               </h2>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                 {mode === 'login'
-                  ? 'Sign in to access your CashCue ledger'
-                  : 'Start tracking bank notifications in seconds'}
+                  ? 'Access your synced notifications & ledger'
+                  : 'Start tracking bank & UPI payments automatically'}
               </div>
             </div>
           </div>
@@ -144,24 +187,24 @@ export default function AuthPage() {
             <button
               type="button"
               className={`tab-btn ${mode === 'login' ? 'active' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, justifyContent: 'center' }}
               onClick={() => {
                 setMode('login');
                 setError('');
               }}
             >
-              Login
+              Sign In
             </button>
             <button
               type="button"
               className={`tab-btn ${mode === 'register' ? 'active' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, justifyContent: 'center' }}
               onClick={() => {
                 setMode('register');
                 setError('');
               }}
             >
-              Register
+              Create Account
             </button>
           </div>
 
@@ -242,10 +285,10 @@ export default function AuthPage() {
             <button
               type="submit"
               className="btn btn-primary"
-              style={{ width: '100%', padding: '11px 16px', marginTop: 4 }}
+              style={{ width: '100%', padding: '11px 16px', marginTop: 6 }}
               disabled={submitting}
             >
-              {submitting ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              {submitting ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
         </div>

@@ -1,20 +1,35 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Edit2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeftRight,
+  Edit2,
+  LayoutList,
+  Plus,
+  RotateCcw,
+  Search,
+  Table2,
+  Trash2,
+} from 'lucide-react';
 import { bankApi, categoryApi, transactionApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDateTime } from '../utils/format';
-import TransactionModal from '../components/TransactionModal';
+import {
+  formatCurrency,
+  formatDateGroupLabel,
+  formatDateTime,
+  formatTimeOnly,
+} from '../utils/format';
 import AvatarBadge from '../components/AvatarBadge';
 import EmptyState from '../components/EmptyState';
 import { TableSkeleton } from '../components/Skeleton';
+import TransactionDrawer from '../components/TransactionDrawer';
+import TransactionModal from '../components/TransactionModal';
 
 export default function TransactionsPage() {
   const { user } = useAuth();
   const toast = useToast();
+  const outlet = useOutletContext() || {};
   const currency = user?.currency || 'INR';
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [type, setType] = useState(searchParams.get('type') || 'all');
@@ -23,6 +38,7 @@ export default function TransactionsPage() {
   const [endDate, setEndDate] = useState('');
   const [bankAccountId, setBankAccountId] = useState(searchParams.get('bankAccountId') || '');
   const [categoryId, setCategoryId] = useState('');
+  const [viewMode, setViewMode] = useState('timeline'); // timeline | table
 
   const [transactions, setTransactions] = useState([]);
   const [totals, setTotals] = useState({ credit: 0, debit: 0 });
@@ -33,6 +49,7 @@ export default function TransactionsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
+  const [drawerTx, setDrawerTx] = useState(null);
 
   const loadReferenceData = useCallback(async () => {
     try {
@@ -72,7 +89,25 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     loadTransactions();
-  }, [loadTransactions]);
+  }, [loadTransactions, outlet.refreshToken]);
+
+  const groupedTransactions = useMemo(() => {
+    const groups = [];
+    const map = new Map();
+    for (const tx of transactions) {
+      const label = formatDateGroupLabel(tx.transactionDate);
+      if (!map.has(label)) {
+        const entry = { label, items: [], credit: 0, debit: 0 };
+        map.set(label, entry);
+        groups.push(entry);
+      }
+      const g = map.get(label);
+      g.items.push(tx);
+      if (tx.type === 'credit') g.credit += Number(tx.amount || 0);
+      else g.debit += Number(tx.amount || 0);
+    }
+    return groups;
+  }, [transactions]);
 
   const handleDelete = async (e, id) => {
     e.stopPropagation();
@@ -98,33 +133,66 @@ export default function TransactionsPage() {
     setSearchParams({});
   };
 
+  const netFiltered = Number(totals.credit || 0) - Number(totals.debit || 0);
+
   return (
     <div>
       <div className="page-header animate-in">
         <div>
-          <h1 className="page-title">Transactions</h1>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
-            <span className="badge badge-credit tabular">
-              Credits: {formatCurrency(totals.credit, currency)}
-            </span>
-            <span className="badge badge-debit tabular">
-              Debits: {formatCurrency(totals.debit, currency)}
-            </span>
-            <span className="badge badge-neutral tabular">
-              Showing {transactions.length} record{transactions.length === 1 ? '' : 's'}
-            </span>
+          <h1 className="page-title">Transaction Ledger</h1>
+          <p className="page-subtitle">
+            Search, filter, inspect receipts, and manage auto-detected or manual transactions
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="tabs">
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === 'timeline' ? 'active' : ''}`}
+              onClick={() => setViewMode('timeline')}
+            >
+              <LayoutList size={15} />
+              <span>Timeline</span>
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === 'table' ? 'active' : ''}`}
+              onClick={() => setViewMode('table')}
+            >
+              <Table2 size={15} />
+              <span>Table</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setEditingTx(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus size={16} />
+            <span>Add Transaction</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="kpi-grid animate-in">
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Filtered Inflow</div>
+          <div className="kpi-value text-credit">+{formatCurrency(totals.credit, currency)}</div>
+        </div>
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Filtered Outflow</div>
+          <div className="kpi-value text-debit">-{formatCurrency(totals.debit, currency)}</div>
+        </div>
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Net Cashflow ({transactions.length} txns)</div>
+          <div className={`kpi-value ${netFiltered >= 0 ? 'text-credit' : 'text-debit'}`}>
+            {formatCurrency(netFiltered, currency)}
           </div>
         </div>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            setEditingTx(null);
-            setModalOpen(true);
-          }}
-        >
-          <Plus size={16} />
-          <span>Add Transaction</span>
-        </button>
       </div>
 
       <div className="card animate-in" style={{ marginBottom: 18 }}>
@@ -133,6 +201,7 @@ export default function TransactionsPage() {
             {['all', 'credit', 'debit'].map((t) => (
               <button
                 key={t}
+                type="button"
                 className={`tab-btn ${type === t ? 'active' : ''}`}
                 onClick={() => setType(t)}
               >
@@ -141,15 +210,15 @@ export default function TransactionsPage() {
             ))}
           </div>
 
-          <div style={{ position: 'relative', flex: '1 1 240px' }}>
+          <div style={{ position: 'relative', flex: '1 1 260px' }}>
             <Search
               size={16}
               style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
             />
             <input
               className="input"
-              style={{ paddingLeft: 36 }}
-              placeholder="Search merchant, bank, UPI ref..."
+              style={{ paddingLeft: 38 }}
+              placeholder="Search merchant, bank, UPI reference..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -158,7 +227,7 @@ export default function TransactionsPage() {
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
           <div style={{ flex: '1 1 150px' }}>
-            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>From Date</label>
+            <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>From</label>
             <input
               type="date"
               className="input"
@@ -167,7 +236,7 @@ export default function TransactionsPage() {
             />
           </div>
           <div style={{ flex: '1 1 150px' }}>
-            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>To Date</label>
+            <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>To</label>
             <input
               type="date"
               className="input"
@@ -176,7 +245,7 @@ export default function TransactionsPage() {
             />
           </div>
           <div style={{ flex: '1 1 170px' }}>
-            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Bank Account</label>
+            <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>Bank Account</label>
             <select
               className="select"
               value={bankAccountId}
@@ -191,7 +260,7 @@ export default function TransactionsPage() {
             </select>
           </div>
           <div style={{ flex: '1 1 170px' }}>
-            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>Category</label>
+            <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>Category</label>
             <select
               className="select"
               value={categoryId}
@@ -205,7 +274,7 @@ export default function TransactionsPage() {
               ))}
             </select>
           </div>
-          <button className="btn" onClick={clearFilters}>
+          <button type="button" className="btn" onClick={clearFilters}>
             <RotateCcw size={15} />
             <span>Reset</span>
           </button>
@@ -214,16 +283,124 @@ export default function TransactionsPage() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      <div className="card animate-in">
-        {loading ? (
+      {loading ? (
+        <div className="card">
           <TableSkeleton rows={6} />
-        ) : transactions.length === 0 ? (
+        </div>
+      ) : transactions.length === 0 ? (
+        <div className="card">
           <EmptyState
             icon={ArrowLeftRight}
             title="No matching transactions"
             subtitle="Try adjusting your date, bank, or category filters, or record a new transaction."
           />
-        ) : (
+        </div>
+      ) : viewMode === 'timeline' ? (
+        <div>
+          {groupedTransactions.map((group) => (
+            <div className="tx-date-group animate-in" key={group.label}>
+              <div className="tx-date-header">
+                <span>{group.label}</span>
+                <span className="mono" style={{ display: 'flex', gap: 12 }}>
+                  {group.credit > 0 && (
+                    <span className="text-credit">+{formatCurrency(group.credit, currency)}</span>
+                  )}
+                  {group.debit > 0 && (
+                    <span className="text-debit">-{formatCurrency(group.debit, currency)}</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="tx-feed-list">
+                {group.items.map((tx) => {
+                  const isCredit = tx.type === 'credit';
+                  return (
+                    <div
+                      key={tx.id}
+                      className="tx-row"
+                      onClick={() => setDrawerTx(tx)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 13, minWidth: 0 }}>
+                        <AvatarBadge
+                          name={tx.counterparty || tx.bankName}
+                          type={tx.type}
+                          color={tx.categoryColor}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                              {tx.counterparty || tx.bankName}
+                            </span>
+                            {tx.source === 'notification' ? (
+                              <span className="badge badge-cyan" style={{ fontSize: '0.66rem', padding: '2px 7px' }}>
+                                AUTO
+                              </span>
+                            ) : (
+                              <span className="badge badge-neutral" style={{ fontSize: '0.66rem', padding: '2px 7px' }}>
+                                MANUAL
+                              </span>
+                            )}
+                            <span
+                              className="badge"
+                              style={{
+                                background: `${tx.categoryColor}20`,
+                                color: tx.categoryColor,
+                                fontSize: '0.68rem',
+                                padding: '2px 8px',
+                              }}
+                            >
+                              {tx.categoryName}
+                            </span>
+                          </div>
+
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                            {tx.bankName} {tx.accountNumberMasked} • {formatTimeOnly(tx.transactionDate)}
+                            {tx.upiReference ? ` • UTR ${tx.upiReference}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+                        <div
+                          className={`display-font tabular ${isCredit ? 'text-credit' : 'text-debit'}`}
+                          style={{ fontWeight: 700, fontSize: '1.04rem', textAlign: 'right' }}
+                        >
+                          {isCredit ? '+' : '-'}
+                          {formatCurrency(tx.amount, currency)}
+                        </div>
+
+                        <div className="tx-row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingTx(tx);
+                              setModalOpen(true);
+                            }}
+                            title="Edit"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={(e) => handleDelete(e, tx.id)}
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="card animate-in">
           <div className="table-wrap">
             <table>
               <thead>
@@ -240,14 +417,10 @@ export default function TransactionsPage() {
               </thead>
               <tbody>
                 {transactions.map((tx) => (
-                  <tr
-                    key={tx.id}
-                    className="clickable"
-                    onClick={() => navigate(`/transactions/${tx.id}`)}
-                  >
+                  <tr key={tx.id} className="clickable" onClick={() => setDrawerTx(tx)}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                        <AvatarBadge name={tx.counterparty || tx.bankName} type={tx.type} />
+                        <AvatarBadge name={tx.counterparty || tx.bankName} type={tx.type} color={tx.categoryColor} />
                         <div>
                           <div style={{ fontWeight: 700 }}>{tx.counterparty || tx.bankName}</div>
                           {tx.description && (
@@ -279,8 +452,8 @@ export default function TransactionsPage() {
                       {tx.upiReference || '-'}
                     </td>
                     <td>
-                      <span className="badge badge-neutral">
-                        {tx.source === 'notification' ? 'Auto' : 'Manual'}
+                      <span className={`badge ${tx.source === 'notification' ? 'badge-cyan' : 'badge-neutral'}`}>
+                        {tx.source === 'notification' ? 'AUTO' : 'MANUAL'}
                       </span>
                     </td>
                     <td
@@ -292,6 +465,7 @@ export default function TransactionsPage() {
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button
+                        type="button"
                         className="btn btn-sm"
                         style={{ marginRight: 6 }}
                         onClick={(e) => {
@@ -304,6 +478,7 @@ export default function TransactionsPage() {
                         <Edit2 size={14} />
                       </button>
                       <button
+                        type="button"
                         className="btn btn-sm btn-danger"
                         onClick={(e) => handleDelete(e, tx.id)}
                         title="Delete"
@@ -316,8 +491,25 @@ export default function TransactionsPage() {
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      <TransactionDrawer
+        tx={drawerTx}
+        categories={categories}
+        currency={currency}
+        onClose={() => setDrawerTx(null)}
+        onUpdated={(updated) => {
+          setDrawerTx(updated);
+          loadTransactions();
+        }}
+        onEdit={(txToEdit) => {
+          setDrawerTx(null);
+          setEditingTx(txToEdit);
+          setModalOpen(true);
+        }}
+        onDeleted={() => loadTransactions()}
+      />
 
       <TransactionModal
         open={modalOpen}

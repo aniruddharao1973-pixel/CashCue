@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Delete, ShieldCheck } from 'lucide-react';
 import { settingsApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 export default function PinLockOverlay() {
   const { isLocked, unlockApp, logout } = useAuth();
@@ -12,57 +14,89 @@ export default function PinLockOverlay() {
   const [shake, setShake] = useState(false);
   const [checking, setChecking] = useState(false);
 
-  if (!isLocked) return null;
-
-  const triggerShake = () => {
+  const triggerShake = useCallback(() => {
     setShake(true);
     setTimeout(() => setShake(false), 380);
+  }, []);
+
+  const verifyCurrentPin = useCallback(
+    async (candidate = pin) => {
+      if (candidate.length < 4 || checking) return;
+      setError('');
+      setChecking(true);
+      try {
+        const res = await settingsApi.verifyPin(candidate);
+        if (res.valid) {
+          setPin('');
+          unlockApp();
+          toast.success('CashCue vault unlocked');
+        } else {
+          setError('Incorrect PIN. Please try again.');
+          setPin('');
+          triggerShake();
+        }
+      } catch (err) {
+        setError(err.response?.data?.error || 'Could not verify PIN');
+        triggerShake();
+      } finally {
+        setChecking(false);
+      }
+    },
+    [checking, pin, toast, triggerShake, unlockApp]
+  );
+
+  useEffect(() => {
+    if (!isLocked) return;
+    const onKeyDown = (e) => {
+      if (/^\d$/.test(e.key)) {
+        setPin((prev) => (prev.length < 6 ? prev + e.key : prev));
+      } else if (e.key === 'Backspace') {
+        setPin((prev) => prev.slice(0, -1));
+      } else if (e.key === 'Enter') {
+        verifyCurrentPin();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocked, verifyCurrentPin]);
+
+  if (!isLocked) return null;
+
+  const appendDigit = (d) => {
+    if (checking || pin.length >= 6) return;
+    setError('');
+    setPin((prev) => prev + d);
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setChecking(true);
-    try {
-      const res = await settingsApi.verifyPin(pin);
-      if (res.valid) {
-        setPin('');
-        unlockApp();
-        toast.success('CashCue unlocked');
-      } else {
-        setError('Incorrect PIN. Please try again.');
-        setPin('');
-        triggerShake();
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Could not verify PIN');
-      triggerShake();
-    } finally {
-      setChecking(false);
-    }
+  const backspace = () => {
+    if (checking) return;
+    setPin((prev) => prev.slice(0, -1));
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 100 }}>
-      <div className={`modal-card ${shake ? 'shake' : ''}`} style={{ maxWidth: 400, textAlign: 'center' }}>
+    <div className="modal-backdrop" style={{ zIndex: 120 }}>
+      <div
+        className={`modal-card ${shake ? 'shake' : ''}`}
+        style={{ maxWidth: 400, textAlign: 'center', padding: '28px 24px' }}
+      >
         <div
           style={{
-            width: 64,
-            height: 64,
-            borderRadius: 18,
-            background: 'linear-gradient(135deg, var(--primary), #0ea5e9)',
-            color: '#fff',
+            width: 66,
+            height: 66,
+            borderRadius: 20,
+            background: 'linear-gradient(135deg, #10b981, #06b6d4)',
+            color: '#032016',
             display: 'grid',
             placeItems: 'center',
             margin: '0 auto 14px',
-            boxShadow: '0 12px 28px var(--primary-glow)',
+            boxShadow: '0 14px 32px rgba(16, 185, 129, 0.35)',
           }}
         >
-          <ShieldCheck size={30} />
+          <ShieldCheck size={32} />
         </div>
-        <h2 style={{ margin: '0 0 6px', fontWeight: 800 }}>CashCue Locked</h2>
-        <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-          Enter your 4–6 digit App PIN to continue
+        <h2 style={{ margin: '0 0 6px', fontWeight: 700 }}>CashCue Security Vault</h2>
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+          Tap or type your 4–6 digit App PIN
         </p>
 
         <div className="pin-dots">
@@ -73,35 +107,60 @@ export default function PinLockOverlay() {
 
         {error && <div className="alert alert-error">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
-          <div className="field">
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              className="input mono"
-              placeholder="••••"
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-              style={{ textAlign: 'center', fontSize: '1.3rem', letterSpacing: '0.4em' }}
-              autoFocus
-              required
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button type="button" className="btn" style={{ flex: 1 }} onClick={logout}>
-              Sign Out
-            </button>
+        <div className="pin-keypad-grid">
+          {DIGITS.map((d) => (
             <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ flex: 1 }}
-              disabled={checking || pin.length < 4}
+              key={d}
+              type="button"
+              className="pin-key"
+              disabled={checking}
+              onClick={() => appendDigit(d)}
             >
-              {checking ? 'Verifying...' : 'Unlock'}
+              {d}
             </button>
-          </div>
-        </form>
+          ))}
+          <button
+            type="button"
+            className="pin-key"
+            style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
+            disabled={checking}
+            onClick={() => setPin('')}
+          >
+            CLR
+          </button>
+          <button
+            type="button"
+            className="pin-key"
+            disabled={checking}
+            onClick={() => appendDigit('0')}
+          >
+            0
+          </button>
+          <button
+            type="button"
+            className="pin-key"
+            disabled={checking}
+            onClick={backspace}
+            aria-label="Delete digit"
+          >
+            <Delete size={20} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button type="button" className="btn" style={{ flex: 1 }} onClick={logout}>
+            Sign Out
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ flex: 1.4 }}
+            disabled={checking || pin.length < 4}
+            onClick={() => verifyCurrentPin(pin)}
+          >
+            {checking ? 'Verifying...' : 'Unlock Vault'}
+          </button>
+        </div>
       </div>
     </div>
   );

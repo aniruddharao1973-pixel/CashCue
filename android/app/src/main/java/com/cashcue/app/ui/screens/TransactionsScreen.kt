@@ -1,9 +1,15 @@
 package com.cashcue.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.List
@@ -12,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -26,13 +34,12 @@ import com.cashcue.app.data.model.TransactionDto
 import com.cashcue.app.data.model.TransactionTotals
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
-import com.cashcue.app.ui.components.AvatarCircle
 import com.cashcue.app.ui.components.EmptyStateCard
 import com.cashcue.app.ui.components.ListSkeleton
-import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
+import com.cashcue.app.ui.components.TransactionFeedRow
+import com.cashcue.app.ui.dateGroupLabel
 import com.cashcue.app.ui.formatInr
-import com.cashcue.app.ui.shortDate
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
 import kotlinx.coroutines.launch
@@ -56,7 +63,7 @@ fun TransactionsScreen(
     var banks by remember { mutableStateOf<List<BankAccountDto>>(emptyList()) }
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
@@ -92,56 +99,101 @@ fun TransactionsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Transactions", fontWeight = FontWeight.ExtraBold) })
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = MaterialTheme.colorScheme.primary
+    val grouped = remember(transactions) {
+        transactions.groupBy { dateGroupLabel(it.transactionDate) }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add Transaction")
+                Text("Ledger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    text = "${transactions.size} entries",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-        }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("Credits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("+${formatInr(totals.credit)}", color = CreditGreenBright, fontWeight = FontWeight.Bold)
+                        Text("Inflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("+${formatInr(totals.credit)}", color = CreditGreenBright, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val net = totals.credit - totals.debit
+                        Text("Net", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            formatInr(net),
+                            color = if (net >= 0) CreditGreenBright else DebitRedBright,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Debits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("-${formatInr(totals.debit)}", color = DebitRedBright, fontWeight = FontWeight.Bold)
+                        Text("Outflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("-${formatInr(totals.debit)}", color = DebitRedBright, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All", "credit" to "Credit", "debit" to "Debit").forEach { (key, label) ->
-                    FilterChip(
-                        selected = selectedType == key,
-                        onClick = { selectedType = key },
-                        label = { Text(label, fontWeight = FontWeight.SemiBold) }
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("all" to "All", "credit" to "Credits", "debit" to "Debits").forEach { (key, label) ->
+                    val selected = selectedType == key
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                            .clickable { selectedType = key }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                if (bankFilterId != null) {
-                    FilterChip(
-                        selected = true,
-                        onClick = { bankFilterId = null },
-                        label = { Text("Clear Bank") }
-                    )
-                }
+            }
+
+            if (bankFilterId != null) {
+                Spacer(Modifier.height(8.dp))
+                FilterChip(
+                    selected = true,
+                    onClick = { bankFilterId = null },
+                    label = { Text("Filtered by Bank • Tap to Clear") }
+                )
             }
 
             OutlinedTextField(
@@ -153,8 +205,8 @@ fun TransactionsScreen(
                     TextButton(onClick = { load() }) { Text("Go", fontWeight = FontWeight.Bold) }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                shape = RoundedCornerShape(15.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
             )
 
             if (loading) {
@@ -168,72 +220,53 @@ fun TransactionsScreen(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 84.dp)
+                    contentPadding = PaddingValues(bottom = 120.dp)
                 ) {
-                    items(transactions) { tx ->
-                        val isCredit = tx.type == "credit"
-                        Card(
-                            onClick = { onOpenDetail(tx.id) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarCircle(name = tx.counterparty.ifBlank { tx.bankName }, isCredit = isCredit)
-                                Column(Modifier.weight(1f)) {
-                                    Text(tx.counterparty.ifBlank { tx.bankName }, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    Text(
-                                        "${tx.bankName} ${tx.accountNumberMasked}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill(
-                                            text = tx.categoryName,
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        StatusPill(
-                                            text = if (tx.source == "notification") "Auto" else "Manual",
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        shortDate(tx.transactionDate),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text(
-                                    text = "${if (isCredit) "+" else "-"}${formatInr(tx.amount)}",
-                                    color = if (isCredit) CreditGreenBright else DebitRedBright,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
+                    grouped.forEach { (dateLabel, dayItems) ->
+                        item(key = "hdr_$dateLabel") {
+                            Text(
+                                text = dateLabel.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                            )
+                        }
+                        items(dayItems, key = { it.id }) { tx ->
+                            TransactionFeedRow(
+                                tx = tx,
+                                onClick = { onOpenDetail(tx.id) }
+                            )
                         }
                     }
                 }
             }
         }
+
+        FloatingActionButton(
+            onClick = { showAddSheet = true },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 92.dp)
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add Transaction")
+        }
     }
 
-    if (showAddDialog) {
-        AddTransactionDialog(
+    if (showAddSheet) {
+        AddTransactionSheet(
             banks = banks,
             categories = categories,
-            onDismiss = { showAddDialog = false },
+            onDismiss = { showAddSheet = false },
             onSave = { req ->
                 scope.launch {
                     try {
                         ApiClient.getService(sessionManager).createTransaction(req)
-                        showAddDialog = false
+                        showAddSheet = false
                         onShowToast("Transaction added", ToastType.SUCCESS)
                         load()
                     } catch (e: Exception) {
@@ -247,7 +280,7 @@ fun TransactionsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddTransactionDialog(
+private fun AddTransactionSheet(
     banks: List<BankAccountDto>,
     categories: List<CategoryDto>,
     onDismiss: () -> Unit,
@@ -255,35 +288,97 @@ private fun AddTransactionDialog(
 ) {
     var type by remember { mutableStateOf("debit") }
     var amount by remember { mutableStateOf("") }
+    var selectedBankId by remember { mutableStateOf(banks.firstOrNull()?.id) }
     var bankName by remember { mutableStateOf(banks.firstOrNull()?.bankName ?: "") }
     var counterparty by remember { mutableStateOf("") }
     var upiRef by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Add Manual Transaction", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = type == "debit", onClick = { type = "debit" }, label = { Text("Debit") })
-                    FilterChip(selected = type == "credit", onClick = { type = "credit" }, label = { Text("Credit") })
-                }
-                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount (INR)") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                OutlinedTextField(value = bankName, onValueChange = { bankName = it }, label = { Text("Bank Name") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                OutlinedTextField(value = counterparty, onValueChange = { counterparty = it }, label = { Text("Sender / Receiver") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                OutlinedTextField(value = upiRef, onValueChange = { upiRef = it }, label = { Text("UPI Reference") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, shape = RoundedCornerShape(12.dp))
-                if (categories.isNotEmpty()) {
-                    Text(
-                        "Category is auto-detected from merchant/description.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Record Transaction", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = type == "debit", onClick = { type = "debit" }, label = { Text("Debit (Paid)") })
+                FilterChip(selected = type == "credit", onClick = { type = "credit" }, label = { Text("Credit (Received)") })
+            }
+
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = { Text("Amount (INR)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (banks.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(banks) { b ->
+                        FilterChip(
+                            selected = selectedBankId == b.id,
+                            onClick = {
+                                selectedBankId = b.id
+                                bankName = b.bankName
+                            },
+                            label = { Text("${b.bankName} ${b.accountNumberMasked}") }
+                        )
+                    }
                 }
             }
-        },
-        confirmButton = {
+
+            OutlinedTextField(
+                value = bankName,
+                onValueChange = { bankName = it },
+                label = { Text("Bank Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = counterparty,
+                onValueChange = { counterparty = it },
+                label = { Text("Counterparty / Merchant") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = upiRef,
+                onValueChange = { upiRef = it },
+                label = { Text("UPI Reference (optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Notes") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (categories.isNotEmpty()) {
+                Text(
+                    "Category is auto-detected from merchant & notes.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Button(
                 onClick = {
                     val amt = amount.toDoubleOrNull() ?: return@Button
@@ -292,18 +387,19 @@ private fun AddTransactionDialog(
                         CreateTransactionRequest(
                             type = type,
                             amount = amt,
-                            bankAccountId = banks.firstOrNull { it.bankName.equals(bankName, ignoreCase = true) }?.id,
+                            bankAccountId = selectedBankId ?: banks.firstOrNull { it.bankName.equals(bankName, ignoreCase = true) }?.id,
                             bankName = bankName,
                             counterparty = counterparty,
                             upiReference = upiRef,
                             description = description
                         )
                     )
-                }
-            ) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) {
+                Text("Save Transaction", fontWeight = FontWeight.Bold)
+            }
         }
-    )
+    }
 }

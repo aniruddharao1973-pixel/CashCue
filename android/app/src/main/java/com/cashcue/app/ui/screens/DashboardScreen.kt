@@ -1,15 +1,24 @@
 package com.cashcue.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
@@ -29,24 +38,28 @@ import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.DashboardSummary
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
-import com.cashcue.app.ui.components.AnimatedProgressBar
-import com.cashcue.app.ui.components.AvatarCircle
+import com.cashcue.app.ui.components.CashflowBarCanvas
+import com.cashcue.app.ui.components.ChartBarPoint
 import com.cashcue.app.ui.components.DashboardSkeleton
 import com.cashcue.app.ui.components.EmptyStateCard
-import com.cashcue.app.ui.components.StatusPill
+import com.cashcue.app.ui.components.TransactionFeedRow
 import com.cashcue.app.ui.formatInr
-import com.cashcue.app.ui.shortDate
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
-import com.cashcue.app.ui.theme.HeroGradient
+import com.cashcue.app.ui.theme.EmeraldPrimary
+import com.cashcue.app.ui.theme.HeroObsidianGradient
+import com.cashcue.app.ui.theme.WarningAmber
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     sessionManager: SessionManager,
     onOpenTransaction: (Int) -> Unit,
-    onOpenCategories: () -> Unit
+    onOpenTransactions: () -> Unit = {},
+    onOpenBanks: () -> Unit = {},
+    onOpenCategories: () -> Unit,
+    onOpenReports: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -54,8 +67,13 @@ fun DashboardScreen(
     var summary by remember { mutableStateOf<DashboardSummary?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var selectedPeriod by remember { mutableStateOf("all") } // all | month | today
+    var notifEnabled by remember {
+        mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
+    }
 
     fun load() {
+        notifEnabled = BankNotificationListenerService.isNotificationServiceEnabled(context)
         scope.launch {
             loading = true
             error = null
@@ -82,42 +100,85 @@ fun DashboardScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("CashCue", fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            "Smart Payment Tracker",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "CashCue",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (notifEnabled) CreditGreenBright.copy(alpha = 0.14f)
+                            else WarningAmber.copy(alpha = 0.15f)
                         )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenCategories) {
-                        Icon(Icons.Filled.Category, contentDescription = "Categories")
-                    }
-                    IconButton(onClick = { load() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                        .clickable { onOpenSettings() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (notifEnabled) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                        contentDescription = null,
+                        tint = if (notifEnabled) CreditGreenBright else WarningAmber,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (notifEnabled) "Auto-Sync Live" else "Enable Notification Sync",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (notifEnabled) CreditGreenBright else WarningAmber
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(40.dp).clip(CircleShape).clickable { onOpenCategories() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Category, contentDescription = "Categories", modifier = Modifier.size(19.dp))
                     }
                 }
-            )
-        }
-    ) { padding ->
-        if (loading && summary == null) {
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                DashboardSkeleton()
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(40.dp).clip(CircleShape).clickable { load() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh", modifier = Modifier.size(19.dp))
+                    }
+                }
             }
-            return@Scaffold
+        }
+
+        if (loading && summary == null) {
+            DashboardSkeleton()
+            return
         }
 
         val data = summary
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (error != null) {
                 item {
@@ -132,53 +193,125 @@ fun DashboardScreen(
             }
 
             if (data != null) {
+                val periodIncome = when (selectedPeriod) {
+                    "today" -> data.todayIncome
+                    "month" -> data.monthlyIncome
+                    else -> data.totalIncome
+                }
+                val periodExpense = when (selectedPeriod) {
+                    "today" -> data.todayExpenses
+                    "month" -> data.monthlyExpenses
+                    else -> data.totalExpenses
+                }
+                val periodNet = if (selectedPeriod == "all") data.netBalance else periodIncome - periodExpense
+                val flowSum = (periodIncome + periodExpense).coerceAtLeast(1.0)
+                val inFraction = (periodIncome / flowSum).toFloat().coerceIn(0f, 1f)
+
                 item {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(HeroGradient)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(HeroObsidianGradient)
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
                             .padding(20.dp)
                     ) {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = when (selectedPeriod) {
+                                        "today" -> "TODAY NET FLOW"
+                                        "month" -> "MONTHLY NET FLOW"
+                                        else -> "NET TRACKED BALANCE"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF6EE7B7),
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf("all" to "All", "month" to "Month", "today" to "Today").forEach { (key, label) ->
+                                        val active = selectedPeriod == key
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (active) EmeraldPrimary else Color.Transparent)
+                                                .clickable { selectedPeriod = key }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (active) Color(0xFF022C22) else Color.White.copy(alpha = 0.72f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Text(
-                                "NET TRACKED BALANCE",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                formatInr(data.netBalance),
-                                style = MaterialTheme.typography.headlineMedium,
+                                text = formatInr(periodNet),
+                                style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
-                            Spacer(Modifier.height(14.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .padding(10.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(11.dp)
                                 ) {
                                     Column {
-                                        Text("Total Income", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
-                                        Text("+${formatInr(data.totalIncome)}", color = Color(0xFF6EE7B7), fontWeight = FontWeight.Bold)
+                                        Text("Inflow", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                                        Text("+${formatInr(periodIncome)}", color = Color(0xFF6EE7B7), fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .padding(10.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(11.dp)
                                 ) {
                                     Column {
-                                        Text("Total Expenses", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
-                                        Text("-${formatInr(data.totalExpenses)}", color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold)
+                                        Text("Outflow", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                                        Text("-${formatInr(periodExpense)}", color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold)
                                     }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFFFB7185))
+                            ) {
+                                if (inFraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(inFraction)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(50))
+                                            .background(EmeraldPrimary)
+                                    )
                                 }
                             }
                         }
@@ -186,22 +319,26 @@ fun DashboardScreen(
                 }
 
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard("Today's Income", formatInr(data.todayIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
-                        KpiCard("Today's Expenses", formatInr(data.todayExpenses), DebitRedBright, Icons.Filled.TrendingDown, Modifier.weight(1f))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { QuickActionChip("Ledger", Icons.Filled.SwapHoriz, onOpenTransactions) }
+                        item { QuickActionChip("Bank Cards", Icons.Filled.AccountBalance, onOpenBanks) }
+                        item { QuickActionChip("Categories", Icons.Filled.Category, onOpenCategories) }
+                        item { QuickActionChip("Analytics", Icons.Filled.BarChart, onOpenReports) }
                     }
                 }
+
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard("Monthly Income", formatInr(data.monthlyIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
-                        KpiCard("Monthly Expenses", formatInr(data.monthlyExpenses), DebitRedBright, Icons.Filled.TrendingDown, Modifier.weight(1f))
+                        KpiTile("Today In", formatInr(data.todayIncome), CreditGreenBright, Icons.Filled.TrendingUp, Modifier.weight(1f))
+                        KpiTile("Today Out", formatInr(data.todayExpenses), DebitRedBright, Icons.Filled.TrendingDown, Modifier.weight(1f))
                     }
                 }
 
                 item {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -210,45 +347,38 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Income vs Expense", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Last 6 Months", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Cashflow Velocity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("6 Months", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(12.dp))
-                            val maxVal = (data.monthlyChart.maxOfOrNull { maxOf(it.income, it.expense) } ?: 1.0).coerceAtLeast(1.0)
-                            data.monthlyChart.forEach { point ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(point.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "+${formatInr(point.income)}  /  -${formatInr(point.expense)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            CashflowBarCanvas(
+                                points = data.monthlyChart.map {
+                                    ChartBarPoint(label = it.label, income = it.income, expense = it.expense)
                                 }
-                                Spacer(Modifier.height(5.dp))
-                                AnimatedProgressBar(
-                                    fraction = (point.income / maxVal).toFloat(),
-                                    color = CreditGreenBright,
-                                    height = 6.dp
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                AnimatedProgressBar(
-                                    fraction = (point.expense / maxVal).toFloat(),
-                                    color = DebitRedBright,
-                                    height = 6.dp
-                                )
-                                Spacer(Modifier.height(10.dp))
-                            }
+                            )
                         }
                     }
                 }
 
                 item {
-                    Text(
-                        "Recent Transactions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Recent Activity",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "View All",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { onOpenTransactions() }
+                        )
+                    }
                 }
 
                 if (data.recentTransactions.isEmpty()) {
@@ -256,56 +386,15 @@ fun DashboardScreen(
                         EmptyStateCard(
                             icon = Icons.Filled.AccountBalanceWallet,
                             title = "No transactions yet",
-                            subtitle = "Make a UPI payment or add a manual entry to get started."
+                            subtitle = "Make a UPI payment or add a manual entry to see live activity here."
                         )
                     }
                 } else {
                     items(data.recentTransactions) { tx ->
-                        val isCredit = tx.type == "credit"
-                        Card(
-                            onClick = { onOpenTransaction(tx.id) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarCircle(name = tx.counterparty.ifBlank { tx.bankName }, isCredit = isCredit)
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = tx.counterparty.ifBlank { tx.bankName },
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "${tx.bankName} ${tx.accountNumberMasked}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill(
-                                            text = tx.categoryName,
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = shortDate(tx.transactionDate),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "${if (isCredit) "+" else "-"}${formatInr(tx.amount)}",
-                                    color = if (isCredit) CreditGreenBright else DebitRedBright,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
+                        TransactionFeedRow(
+                            tx = tx,
+                            onClick = { onOpenTransaction(tx.id) }
+                        )
                     }
                 }
             }
@@ -314,7 +403,30 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun KpiCard(
+private fun QuickActionChip(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun KpiTile(
     title: String,
     value: String,
     color: Color,
@@ -322,8 +434,9 @@ private fun KpiCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
         Column(Modifier.padding(14.dp)) {
@@ -339,10 +452,10 @@ private fun KpiCard(
                         .background(color.copy(alpha = 0.14f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+                    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = color)
         }
     }

@@ -6,6 +6,7 @@ import {
   Lock,
   Moon,
   Palette,
+  RefreshCw,
   Shield,
   Sun,
   Upload,
@@ -18,11 +19,20 @@ import { useToast } from '../context/ToastContext';
 import { downloadBlob, formatDateTime } from '../utils/format';
 import NotificationSimulatorModal from '../components/NotificationSimulatorModal';
 
+const SETTINGS_TABS = [
+  { key: 'profile', label: 'Profile', icon: User },
+  { key: 'security', label: 'Security Vault', icon: Shield },
+  { key: 'appearance', label: 'Appearance', icon: Palette },
+  { key: 'notifications', label: 'Notifications & Logs', icon: Bell },
+  { key: 'backup', label: 'Backup & Restore', icon: Download },
+];
+
 export default function SettingsPage() {
   const { user, updateUserState, lockApp } = useAuth();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState('profile');
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [currency, setCurrency] = useState(user?.currency || 'INR');
@@ -61,7 +71,7 @@ export default function SettingsPage() {
     try {
       const res = await settingsApi.updateProfile({ fullName, phone });
       updateUserState(res.settings);
-      toast.success('Profile updated successfully');
+      toast.success('Profile updated');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to update profile');
     }
@@ -85,7 +95,7 @@ export default function SettingsPage() {
       setPinEnabled(true);
       setPinInput('');
       updateUserState(res.settings);
-      toast.success('App PIN Lock enabled');
+      toast.success('App PIN Vault enabled');
     } catch (err) {
       toast.error(err.response?.data?.error || 'PIN must be 4 to 6 digits');
     }
@@ -96,7 +106,7 @@ export default function SettingsPage() {
       const res = await settingsApi.updatePin({ enabled: false });
       setPinEnabled(false);
       updateUserState(res.settings);
-      toast.info('App PIN Lock disabled');
+      toast.info('App PIN Vault disabled');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to disable PIN');
     }
@@ -140,21 +150,48 @@ export default function SettingsPage() {
       <div className="page-header animate-in">
         <div>
           <h1 className="page-title">Settings &amp; Security</h1>
-          <p className="page-subtitle">Profile, PIN &amp; biometric security, appearance, notifications, and backups</p>
+          <p className="page-subtitle">
+            Manage profile, PIN &amp; biometric vault, theme preferences, notification logs &amp; backups
+          </p>
         </div>
       </div>
 
-      <div className="grid-2" style={{ marginBottom: 20 }}>
-        <div className="card animate-in">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+      <div style={{ marginBottom: 20, overflowX: 'auto' }}>
+        <div className="tabs">
+          {SETTINGS_TABS.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                className={`tab-btn ${activeTab === t.key ? 'active' : ''}`}
+                onClick={() => setActiveTab(t.key)}
+              >
+                <Icon size={15} />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeTab === 'profile' && (
+        <div className="card animate-in" style={{ maxWidth: 640 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 18 }}>
             <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
               <User size={18} />
             </div>
-            <h3 style={{ margin: 0 }}>User Profile</h3>
+            <div>
+              <h3 style={{ margin: 0 }}>Account Profile</h3>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Synced across your web &amp; Android devices
+              </div>
+            </div>
           </div>
+
           <form onSubmit={handleSaveProfile}>
             <div className="field">
-              <label>Email</label>
+              <label>Email Address</label>
               <input className="input" value={user?.email || ''} disabled />
             </div>
             <div className="field">
@@ -171,27 +208,34 @@ export default function SettingsPage() {
               <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
             </div>
             <button type="submit" className="btn btn-primary">
-              Save Profile
+              Save Profile Changes
             </button>
           </form>
         </div>
+      )}
 
-        <div className="card animate-in">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      {activeTab === 'security' && (
+        <div className="card animate-in" style={{ maxWidth: 640 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
               <div className="kpi-icon-box" style={{ background: 'var(--credit-soft)', color: 'var(--credit)' }}>
                 <Shield size={18} />
               </div>
-              <h3 style={{ margin: 0 }}>Security</h3>
+              <div>
+                <h3 style={{ margin: 0 }}>Security Vault</h3>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Protect ledger access with a 4–6 digit PIN &amp; Android biometrics
+                </div>
+              </div>
             </div>
             <span className={`badge ${pinEnabled ? 'badge-credit' : 'badge-neutral'}`}>
               PIN: {pinEnabled ? 'Active' : 'Off'}
             </span>
           </div>
 
-          <form onSubmit={handleSavePin} style={{ marginBottom: 14 }}>
+          <form onSubmit={handleSavePin} style={{ marginBottom: 16 }}>
             <div className="field">
-              <label>App PIN Lock (4–6 digits)</label>
+              <label>Set or Update App PIN (4–6 digits)</label>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   type="password"
@@ -212,9 +256,10 @@ export default function SettingsPage() {
           </form>
 
           {pinEnabled && (
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
               <button type="button" className="btn btn-sm" onClick={lockApp}>
-                Lock App Now
+                <Lock size={14} />
+                <span>Lock Vault Now</span>
               </button>
               <button type="button" className="btn btn-sm btn-danger" onClick={handleDisablePin}>
                 Disable PIN Lock
@@ -227,16 +272,16 @@ export default function SettingsPage() {
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              paddingTop: 14,
+              paddingTop: 16,
               borderTop: '1px solid var(--border)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Fingerprint size={19} style={{ color: 'var(--primary)' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+              <Fingerprint size={20} style={{ color: 'var(--primary)' }} />
               <div>
-                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Biometric Authentication</div>
+                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Biometric Unlock</div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  Fingerprint / Face unlock on Android devices
+                  Use Fingerprint / Face unlock on supported Android devices
                 </div>
               </div>
             </div>
@@ -253,19 +298,24 @@ export default function SettingsPage() {
             </label>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="grid-2" style={{ marginBottom: 20 }}>
-        <div className="card animate-in">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+      {activeTab === 'appearance' && (
+        <div className="card animate-in" style={{ maxWidth: 680 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 18 }}>
             <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
               <Palette size={18} />
             </div>
-            <h3 style={{ margin: 0 }}>Currency &amp; Appearance</h3>
+            <div>
+              <h3 style={{ margin: 0 }}>Appearance &amp; Currency</h3>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Theme choice syncs automatically to your CashCue account
+              </div>
+            </div>
           </div>
 
-          <div className="field">
-            <label>Currency</label>
+          <div className="field" style={{ marginBottom: 18 }}>
+            <label>Display Currency</label>
             <select
               className="select"
               value={currency}
@@ -278,148 +328,208 @@ export default function SettingsPage() {
             </select>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+          <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <button
               type="button"
-              className="btn"
               onClick={() => handleUpdatePreferences({ theme: 'light' })}
               style={{
-                borderColor: theme === 'light' ? 'var(--primary)' : 'var(--border)',
+                padding: 16,
+                borderRadius: 16,
+                border: theme === 'light' ? '2px solid var(--primary)' : '1px solid var(--border)',
                 background: theme === 'light' ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                color: theme === 'light' ? 'var(--primary)' : 'var(--text)',
+                color: 'var(--text)',
+                cursor: 'pointer',
+                textAlign: 'left',
               }}
             >
-              <Sun size={16} />
-              <span>Light Mode</span>
+              <div
+                style={{
+                  height: 68,
+                  borderRadius: 10,
+                  background: '#f4f6f8',
+                  border: '1px solid #e2e8f0',
+                  padding: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <div style={{ width: '55%', height: 8, borderRadius: 4, background: '#059669', marginBottom: 6 }} />
+                <div style={{ width: '80%', height: 6, borderRadius: 4, background: '#cbd5e1', marginBottom: 4 }} />
+                <div style={{ width: '40%', height: 6, borderRadius: 4, background: '#e2e8f0' }} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
+                <Sun size={16} />
+                <span>Porcelain Light</span>
+              </div>
             </button>
+
             <button
               type="button"
-              className="btn"
               onClick={() => handleUpdatePreferences({ theme: 'dark' })}
               style={{
-                borderColor: theme === 'dark' ? 'var(--primary)' : 'var(--border)',
+                padding: 16,
+                borderRadius: 16,
+                border: theme === 'dark' ? '2px solid var(--primary)' : '1px solid var(--border)',
                 background: theme === 'dark' ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                color: theme === 'dark' ? 'var(--primary)' : 'var(--text)',
+                color: 'var(--text)',
+                cursor: 'pointer',
+                textAlign: 'left',
               }}
             >
-              <Moon size={16} />
-              <span>Dark Mode</span>
+              <div
+                style={{
+                  height: 68,
+                  borderRadius: 10,
+                  background: '#07090d',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  padding: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <div style={{ width: '55%', height: 8, borderRadius: 4, background: '#10b981', marginBottom: 6 }} />
+                <div style={{ width: '80%', height: 6, borderRadius: 4, background: '#1e293b', marginBottom: 4 }} />
+                <div style={{ width: '40%', height: 6, borderRadius: 4, background: '#334155' }} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700 }}>
+                <Moon size={16} />
+                <span>Obsidian Dark</span>
+              </div>
             </button>
           </div>
         </div>
+      )}
 
+      {activeTab === 'notifications' && (
         <div className="card animate-in">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+              <div className="kpi-icon-box" style={{ background: 'var(--cyan-soft)', color: 'var(--cyan)' }}>
+                <Bell size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0 }}>Notification Engine &amp; Audit Trail</h3>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Every processed, merged companion alert, and ignored OTP log
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', fontWeight: 600 }}>
+                <span>Android Listener</span>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    checked={notificationAccessEnabled}
+                    onChange={(e) => {
+                      setNotificationAccessEnabled(e.target.checked);
+                      handleUpdatePreferences({ notificationAccessEnabled: e.target.checked });
+                    }}
+                  />
+                  <span className="slider" />
+                </span>
+              </label>
+              <button type="button" className="btn btn-sm" onClick={refreshLogs}>
+                <RefreshCw size={14} />
+                <span>Refresh</span>
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setSimOpen(true)}>
+                Test Auto-Parser
+              </button>
+            </div>
+          </div>
+
+          {logs.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+              No bank notification events recorded yet. Enable Notification Access on Android or click &quot;Test Auto-Parser&quot;.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Title</th>
+                    <th>Message</th>
+                    <th>Status</th>
+                    <th>Parser Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.slice(0, 20).map((log) => (
+                    <tr key={log.id}>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        {formatDateTime(log.receivedAt)}
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{log.title || '-'}</td>
+                      <td style={{ fontSize: '0.83rem', maxWidth: 340 }}>{log.body}</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            log.status === 'processed'
+                              ? 'badge-credit'
+                              : log.status === 'ignored'
+                                ? 'badge-debit'
+                                : 'badge-neutral'
+                          }`}
+                        >
+                          {log.status}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{log.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'backup' && (
+        <div className="card animate-in" style={{ maxWidth: 640 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 14 }}>
             <div className="kpi-icon-box" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
               <Download size={18} />
             </div>
-            <h3 style={{ margin: 0 }}>Backup &amp; Restore</h3>
-          </div>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 0 }}>
-            Download your complete CashCue ledger as JSON or restore a previous backup cleanly without duplicates.
-          </p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button className="btn btn-primary" onClick={handleBackup}>
-              <Download size={16} />
-              <span>Download Backup</span>
-            </button>
-            <label className="btn" style={{ cursor: 'pointer' }}>
-              <Upload size={16} />
-              <span>Restore Backup JSON</span>
-              <input type="file" accept=".json,application/json" onChange={handleRestoreFile} style={{ display: 'none' }} />
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div className="card animate-in">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="kpi-icon-box" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
-              <Bell size={18} />
-            </div>
             <div>
-              <h3 style={{ margin: 0 }}>Notification Access &amp; Detection Logs</h3>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Live audit trail of processed, merged, and ignored notifications
+              <h3 style={{ margin: 0 }}>JSON Backup &amp; Restore</h3>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Export your entire ledger cleanly or restore without creating duplicates
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', fontWeight: 600 }}>
-              <span>Android Access</span>
-              <span className="switch">
-                <input
-                  type="checkbox"
-                  checked={notificationAccessEnabled}
-                  onChange={(e) => {
-                    setNotificationAccessEnabled(e.target.checked);
-                    handleUpdatePreferences({ notificationAccessEnabled: e.target.checked });
-                  }}
-                />
-                <span className="slider" />
-              </span>
-            </label>
-            <button className="btn btn-sm btn-primary" onClick={() => setSimOpen(true)}>
-              Test Notification
+
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 0 }}>
+            Backups include all linked bank accounts, custom categories, and transactions. Restoring safely skips duplicates.
+          </p>
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={handleBackup}>
+              <Download size={16} />
+              <span>Download JSON Backup</span>
             </button>
+            <label className="btn" style={{ cursor: 'pointer' }}>
+              <Upload size={16} />
+              <span>Restore from JSON</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleRestoreFile}
+                style={{ display: 'none' }}
+              />
+            </label>
           </div>
         </div>
-
-        {logs.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-            No bank notification events recorded yet. Enable Notification Access on Android or click &quot;Test Notification&quot;.
-          </p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Title</th>
-                  <th>Message</th>
-                  <th>Status</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.slice(0, 15).map((log) => (
-                  <tr key={log.id}>
-                    <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {formatDateTime(log.receivedAt)}
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{log.title || '-'}</td>
-                    <td style={{ fontSize: '0.83rem', maxWidth: 340 }}>{log.body}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          log.status === 'processed'
-                            ? 'badge-credit'
-                            : log.status === 'ignored'
-                              ? 'badge-debit'
-                              : 'badge-neutral'
-                        }`}
-                      >
-                        {log.status}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{log.reason}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      )}
 
       <NotificationSimulatorModal open={simOpen} onClose={() => setSimOpen(false)} onIngested={refreshLogs} />
     </div>

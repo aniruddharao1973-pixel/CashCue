@@ -57,8 +57,8 @@ export default function TransactionModal({
         type: 'debit',
         amount: '',
         bankAccountId: banks[0]?.id ? String(banks[0].id) : '',
-        bankName: '',
-        accountNumberMasked: '',
+        bankName: banks[0]?.bankName || '',
+        accountNumberMasked: banks[0]?.accountNumberMasked || '',
         categoryId: '',
         transactionDate: toLocalDateTimeInput(),
         upiReference: '',
@@ -110,16 +110,16 @@ export default function TransactionModal({
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card">
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <div>
-            <h3 style={{ margin: 0 }}>{initialData?.id ? 'Edit Transaction' : 'New Transaction'}</h3>
+            <h3 style={{ margin: 0 }}>{initialData?.id ? 'Edit Transaction' : 'Record Transaction'}</h3>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Record or update a debit or credit transaction
+              Log a debit or credit entry into your CashCue ledger
             </div>
           </div>
-          <button className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={16} />
           </button>
         </div>
@@ -127,56 +127,74 @@ export default function TransactionModal({
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
+          <div className="tabs" style={{ width: '100%', marginBottom: 14 }}>
             <button
               type="button"
-              className="btn"
-              onClick={() => setForm({ ...form, type: 'debit' })}
+              className={`tab-btn ${form.type === 'debit' ? 'active' : ''}`}
               style={{
-                background: form.type === 'debit' ? 'var(--debit-soft)' : 'var(--surface-alt)',
-                borderColor: form.type === 'debit' ? 'var(--debit)' : 'var(--border)',
-                color: form.type === 'debit' ? 'var(--debit)' : 'var(--text-muted)',
+                flex: 1,
+                color: form.type === 'debit' ? 'var(--debit)' : undefined,
               }}
+              onClick={() => setForm({ ...form, type: 'debit' })}
             >
-              <ArrowUpRight size={16} />
-              <span>Debit (Expense)</span>
+              <ArrowUpRight size={15} />
+              <span>Debit (Paid)</span>
             </button>
             <button
               type="button"
-              className="btn"
-              onClick={() => setForm({ ...form, type: 'credit' })}
+              className={`tab-btn ${form.type === 'credit' ? 'active' : ''}`}
               style={{
-                background: form.type === 'credit' ? 'var(--credit-soft)' : 'var(--surface-alt)',
-                borderColor: form.type === 'credit' ? 'var(--credit)' : 'var(--border)',
-                color: form.type === 'credit' ? 'var(--credit)' : 'var(--text-muted)',
+                flex: 1,
+                color: form.type === 'credit' ? 'var(--credit)' : undefined,
               }}
+              onClick={() => setForm({ ...form, type: 'credit' })}
             >
-              <ArrowDownLeft size={16} />
-              <span>Credit (Income)</span>
+              <ArrowDownLeft size={15} />
+              <span>Credit (Received)</span>
             </button>
           </div>
 
-          <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div className="field">
-              <label>Amount (INR)</label>
+          <div
+            style={{
+              background: 'var(--surface-alt)',
+              border: '1px solid var(--border)',
+              borderRadius: 16,
+              padding: '12px 16px',
+              marginBottom: 14,
+            }}
+          >
+            <div className="kpi-label" style={{ fontSize: '0.68rem', marginBottom: 4 }}>
+              Amount (INR)
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                className="display-font"
+                style={{
+                  fontSize: '1.6rem',
+                  fontWeight: 700,
+                  color: form.type === 'credit' ? 'var(--credit)' : 'var(--debit)',
+                }}
+              >
+                ₹
+              </span>
               <input
                 type="number"
                 step="0.01"
                 min="0.01"
-                className="input mono"
+                className="display-font tabular"
+                style={{
+                  width: '100%',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text)',
+                  fontSize: '1.85rem',
+                  fontWeight: 700,
+                  outline: 'none',
+                }}
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
                 placeholder="0.00"
                 required
-              />
-            </div>
-            <div className="field">
-              <label>Date &amp; Time</label>
-              <input
-                type="datetime-local"
-                className="input"
-                value={form.transactionDate}
-                onChange={(e) => setForm({ ...form, transactionDate: e.target.value })}
               />
             </div>
           </div>
@@ -206,7 +224,7 @@ export default function TransactionModal({
               </select>
             </div>
             <div className="field">
-              <label>Category (blank = auto-detect)</label>
+              <label>Category</label>
               <select
                 className="select"
                 value={form.categoryId}
@@ -234,7 +252,7 @@ export default function TransactionModal({
                 />
               </div>
               <div className="field">
-                <label>Account Number (Masked)</label>
+                <label>Masked Account</label>
                 <input
                   className="input mono"
                   value={form.accountNumberMasked}
@@ -247,52 +265,62 @@ export default function TransactionModal({
 
           <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="field">
-              <label>Sender / Receiver</label>
+              <label>Counterparty / Merchant</label>
               <input
                 className="input"
                 value={form.counterparty}
                 onChange={(e) => setForm({ ...form, counterparty: e.target.value })}
-                placeholder="e.g. Swiggy, Amazon, Venkat"
+                placeholder="e.g. Swiggy, Venkat Rao"
               />
             </div>
             <div className="field">
-              <label>UPI Reference Number</label>
+              <label>Date &amp; Time</label>
               <input
-                className="input mono"
-                value={form.upiReference}
-                onChange={(e) => setForm({ ...form, upiReference: e.target.value })}
-                placeholder="Optional"
+                type="datetime-local"
+                className="input"
+                value={form.transactionDate}
+                onChange={(e) => setForm({ ...form, transactionDate: e.target.value })}
               />
             </div>
           </div>
 
           <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="field">
+              <label>UPI Reference</label>
+              <input
+                className="input mono"
+                value={form.upiReference}
+                onChange={(e) => setForm({ ...form, upiReference: e.target.value })}
+                placeholder="Optional UTR"
+              />
+            </div>
+            <div className="field">
               <label>Payment App</label>
               <input
                 className="input"
                 value={form.paymentApp}
                 onChange={(e) => setForm({ ...form, paymentApp: e.target.value })}
-                placeholder="Google Pay / PhonePe / Manual"
-              />
-            </div>
-            <div className="field">
-              <label>Notes</label>
-              <input
-                className="input"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Transaction description"
+                placeholder="Google Pay / Manual"
               />
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
+          <div className="field">
+            <label>Notes</label>
+            <input
+              className="input"
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Transaction note or description"
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
             <button type="button" className="btn" onClick={onClose}>
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving...' : initialData?.id ? 'Save Changes' : 'Add Transaction'}
+              {saving ? 'Saving...' : initialData?.id ? 'Save Changes' : 'Save Transaction'}
             </button>
           </div>
         </form>

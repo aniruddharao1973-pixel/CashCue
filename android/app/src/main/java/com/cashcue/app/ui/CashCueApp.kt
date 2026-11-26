@@ -4,12 +4,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavType
@@ -30,12 +29,15 @@ import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.security.BiometricHelper
+import com.cashcue.app.ui.components.CashCueFloatingNavBar
 import com.cashcue.app.ui.components.CashCueToastBanner
+import com.cashcue.app.ui.components.PinKeypad
 import com.cashcue.app.ui.components.ToastMessage
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.screens.*
 import com.cashcue.app.ui.theme.CashCueTheme
-import com.cashcue.app.ui.theme.HeroGradient
+import com.cashcue.app.ui.theme.EmeraldPrimary
+import com.cashcue.app.ui.theme.HeroObsidianGradient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,172 +70,148 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
     }
 
     CashCueTheme(darkTheme = darkTheme) {
-        Box(Modifier.fillMaxSize()) {
-            if (sessionManager.isLoggedIn() && !unlocked && currentRoute != "splash" && currentRoute != "auth") {
-                LockGateScreen(
-                    activity = activity,
-                    sessionManager = sessionManager,
-                    onUnlocked = {
-                        unlocked = true
-                        showToast("CashCue unlocked", ToastType.SUCCESS)
-                    }
-                )
-            } else {
-                Scaffold(
-                    bottomBar = {
-                        if (showBottomBar) {
-                            NavigationBar(
-                                tonalElevation = 8.dp,
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ) {
-                                NavigationBarItem(
-                                    selected = currentRoute == "dashboard",
-                                    onClick = { navController.navigate("dashboard") { launchSingleTop = true } },
-                                    icon = { Icon(Icons.Filled.Home, contentDescription = "Dashboard") },
-                                    label = { Text("Home", fontWeight = FontWeight.SemiBold) }
-                                )
-                                NavigationBarItem(
-                                    selected = currentRoute?.startsWith("transactions") == true,
-                                    onClick = { navController.navigate("transactions") { launchSingleTop = true } },
-                                    icon = { Icon(Icons.Filled.List, contentDescription = "Transactions") },
-                                    label = { Text("Txns", fontWeight = FontWeight.SemiBold) }
-                                )
-                                NavigationBarItem(
-                                    selected = currentRoute == "banks",
-                                    onClick = { navController.navigate("banks") { launchSingleTop = true } },
-                                    icon = { Icon(Icons.Filled.AccountBalance, contentDescription = "Banks") },
-                                    label = { Text("Banks", fontWeight = FontWeight.SemiBold) }
-                                )
-                                NavigationBarItem(
-                                    selected = currentRoute == "reports",
-                                    onClick = { navController.navigate("reports") { launchSingleTop = true } },
-                                    icon = { Icon(Icons.Filled.BarChart, contentDescription = "Reports") },
-                                    label = { Text("Reports", fontWeight = FontWeight.SemiBold) }
-                                )
-                                NavigationBarItem(
-                                    selected = currentRoute == "settings",
-                                    onClick = { navController.navigate("settings") { launchSingleTop = true } },
-                                    icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
-                                    label = { Text("Settings", fontWeight = FontWeight.SemiBold) }
-                                )
-                            }
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (sessionManager.isLoggedIn() && !unlocked && currentRoute != "splash" && currentRoute != "auth") {
+                    LockGateScreen(
+                        activity = activity,
+                        sessionManager = sessionManager,
+                        onUnlocked = {
+                            unlocked = true
+                            showToast("CashCue unlocked", ToastType.SUCCESS)
                         }
-                    }
-                ) { innerPadding ->
-                    Box(Modifier.padding(innerPadding)) {
-                        NavHost(
-                            navController = navController,
-                            startDestination = "splash",
-                            enterTransition = { fadeIn(animationSpec = tween(220)) },
-                            exitTransition = { fadeOut(animationSpec = tween(180)) }
-                        ) {
-                            composable("splash") {
-                                SplashScreen(onFinished = {
-                                    val target = if (sessionManager.isLoggedIn()) "dashboard" else "auth"
-                                    navController.navigate(target) {
-                                        popUpTo("splash") { inclusive = true }
+                    )
+                } else {
+                    NavHost(
+                        navController = navController,
+                        startDestination = "splash",
+                        enterTransition = { fadeIn(animationSpec = tween(220)) },
+                        exitTransition = { fadeOut(animationSpec = tween(180)) },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        composable("splash") {
+                            SplashScreen(onFinished = {
+                                val target = if (sessionManager.isLoggedIn()) "dashboard" else "auth"
+                                navController.navigate(target) {
+                                    popUpTo("splash") { inclusive = true }
+                                }
+                            })
+                        }
+                        composable("auth") {
+                            AuthScreen(
+                                sessionManager = sessionManager,
+                                onAuthenticated = { user ->
+                                    darkTheme = user.theme == "dark"
+                                    unlocked = true
+                                    navController.navigate("dashboard") {
+                                        popUpTo("auth") { inclusive = true }
                                     }
-                                })
-                            }
-                            composable("auth") {
-                                AuthScreen(
-                                    sessionManager = sessionManager,
-                                    onAuthenticated = { user ->
-                                        darkTheme = user.theme == "dark"
-                                        unlocked = true
-                                        navController.navigate("dashboard") {
-                                            popUpTo("auth") { inclusive = true }
-                                        }
-                                    },
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable("dashboard") {
-                                DashboardScreen(
-                                    sessionManager = sessionManager,
-                                    onOpenTransaction = { id -> navController.navigate("transaction/$id") },
-                                    onOpenCategories = { navController.navigate("categories") }
-                                )
-                            }
-                            composable(
-                                route = "transactions?bankId={bankId}",
-                                arguments = listOf(navArgument("bankId") {
-                                    type = NavType.IntType
-                                    defaultValue = -1
-                                })
-                            ) { entry ->
-                                val bId = entry.arguments?.getInt("bankId") ?: -1
-                                TransactionsScreen(
-                                    sessionManager = sessionManager,
-                                    initialBankId = if (bId > 0) bId else null,
-                                    onOpenDetail = { id -> navController.navigate("transaction/$id") },
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable(
-                                route = "transaction/{id}",
-                                arguments = listOf(navArgument("id") { type = NavType.IntType })
-                            ) { entry ->
-                                val id = entry.arguments?.getInt("id") ?: 0
-                                TransactionDetailScreen(
-                                    sessionManager = sessionManager,
-                                    transactionId = id,
-                                    onBack = { navController.popBackStack() },
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable("banks") {
-                                BankAccountsScreen(
-                                    sessionManager = sessionManager,
-                                    onViewBankTransactions = { bankId ->
-                                        navController.navigate("transactions?bankId=$bankId")
-                                    },
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable("categories") {
-                                CategoriesScreen(
-                                    sessionManager = sessionManager,
-                                    onBack = { navController.popBackStack() },
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable("reports") {
-                                ReportsScreen(
-                                    sessionManager = sessionManager,
-                                    onShowToast = ::showToast
-                                )
-                            }
-                            composable("settings") {
-                                SettingsScreen(
-                                    sessionManager = sessionManager,
-                                    darkTheme = darkTheme,
-                                    onToggleTheme = { isDark ->
-                                        darkTheme = isDark
-                                        sessionManager.darkTheme = isDark
-                                    },
-                                    onLogout = {
-                                        sessionManager.clearAuth()
-                                        showToast("Signed out", ToastType.INFO)
-                                        navController.navigate("auth") {
-                                            popUpTo(0) { inclusive = true }
-                                        }
-                                    },
-                                    onShowToast = ::showToast
-                                )
-                            }
+                                },
+                                onShowToast = ::showToast
+                            )
                         }
+                        composable("dashboard") {
+                            DashboardScreen(
+                                sessionManager = sessionManager,
+                                onOpenTransaction = { id -> navController.navigate("transaction/$id") },
+                                onOpenTransactions = { navController.navigate("transactions") { launchSingleTop = true } },
+                                onOpenBanks = { navController.navigate("banks") { launchSingleTop = true } },
+                                onOpenCategories = { navController.navigate("categories") },
+                                onOpenReports = { navController.navigate("reports") { launchSingleTop = true } },
+                                onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } }
+                            )
+                        }
+                        composable(
+                            route = "transactions?bankId={bankId}",
+                            arguments = listOf(navArgument("bankId") {
+                                type = NavType.IntType
+                                defaultValue = -1
+                            })
+                        ) { entry ->
+                            val bId = entry.arguments?.getInt("bankId") ?: -1
+                            TransactionsScreen(
+                                sessionManager = sessionManager,
+                                initialBankId = if (bId > 0) bId else null,
+                                onOpenDetail = { id -> navController.navigate("transaction/$id") },
+                                onShowToast = ::showToast
+                            )
+                        }
+                        composable(
+                            route = "transaction/{id}",
+                            arguments = listOf(navArgument("id") { type = NavType.IntType })
+                        ) { entry ->
+                            val id = entry.arguments?.getInt("id") ?: 0
+                            TransactionDetailScreen(
+                                sessionManager = sessionManager,
+                                transactionId = id,
+                                onBack = { navController.popBackStack() },
+                                onShowToast = ::showToast
+                            )
+                        }
+                        composable("banks") {
+                            BankAccountsScreen(
+                                sessionManager = sessionManager,
+                                onViewBankTransactions = { bankId ->
+                                    navController.navigate("transactions?bankId=$bankId")
+                                },
+                                onShowToast = ::showToast
+                            )
+                        }
+                        composable("categories") {
+                            CategoriesScreen(
+                                sessionManager = sessionManager,
+                                onBack = { navController.popBackStack() },
+                                onShowToast = ::showToast
+                            )
+                        }
+                        composable("reports") {
+                            ReportsScreen(
+                                sessionManager = sessionManager,
+                                onShowToast = ::showToast
+                            )
+                        }
+                        composable("settings") {
+                            SettingsScreen(
+                                sessionManager = sessionManager,
+                                darkTheme = darkTheme,
+                                onToggleTheme = { isDark ->
+                                    darkTheme = isDark
+                                    sessionManager.darkTheme = isDark
+                                },
+                                onLogout = {
+                                    sessionManager.clearAuth()
+                                    showToast("Signed out", ToastType.INFO)
+                                    navController.navigate("auth") {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                },
+                                onShowToast = ::showToast
+                            )
+                        }
+                    }
+
+                    if (showBottomBar) {
+                        CashCueFloatingNavBar(
+                            currentRoute = currentRoute,
+                            onNavigate = { route ->
+                                navController.navigate(route) { launchSingleTop = true }
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
                     }
                 }
-            }
 
-            CashCueToastBanner(
-                toast = activeToast,
-                onDismiss = { activeToast = null },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-            )
+                CashCueToastBanner(
+                    toast = activeToast,
+                    onDismiss = { activeToast = null },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                )
+            }
         }
     }
 }
@@ -247,8 +225,9 @@ private fun LockGateScreen(
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var verifying by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    fun triggerBiometric() {
         if (sessionManager.biometricEnabled && BiometricHelper.isBiometricAvailable(activity)) {
             BiometricHelper.authenticate(
                 activity = activity,
@@ -258,9 +237,42 @@ private fun LockGateScreen(
         }
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    fun submitPin() {
+        if (pin.length < 4 || verifying) return
+        verifying = true
+        error = null
+        scope.launch {
+            try {
+                val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(pin))
+                if (res.valid) {
+                    onUnlocked()
+                } else {
+                    error = "Incorrect PIN. Try again."
+                    pin = ""
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Verification failed"
+            } finally {
+                verifying = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        triggerBiometric()
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(28.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -268,89 +280,58 @@ private fun LockGateScreen(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(HeroGradient),
+                    .background(HeroObsidianGradient),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(Icons.Filled.Shield, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(34.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Text("CashCue Locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+            Text("CashCue Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Enter your PIN or use biometric unlock",
+                text = if (sessionManager.pinEnabled) "Enter your App PIN to unlock" else "Verify biometrics to continue",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(16.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(6) { idx ->
-                    val filled = idx < pin.length
-                    Box(
-                        modifier = Modifier
-                            .size(13.dp)
-                            .clip(CircleShape)
-                            .background(if (filled) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .border(
-                                width = 2.dp,
-                                color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape
-                            )
-                    )
-                }
-            }
+            Spacer(Modifier.height(18.dp))
 
-            Spacer(Modifier.height(14.dp))
             if (error != null) {
-                Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-            }
-            if (sessionManager.pinEnabled) {
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = { pin = it.filter(Char::isDigit).take(6) },
-                    label = { Text("Enter App PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(pin))
-                                if (res.valid) onUnlocked() else {
-                                    error = "Incorrect PIN"
-                                    pin = ""
-                                }
-                            } catch (e: Exception) {
-                                error = e.message ?: "Verification failed"
-                            }
-                        }
-                    },
-                    enabled = pin.length >= 4,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-                ) { Text("Unlock with PIN", fontWeight = FontWeight.Bold) }
-            }
-            if (sessionManager.biometricEnabled) {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = {
-                        BiometricHelper.authenticate(
-                            activity = activity,
-                            onSuccess = onUnlocked,
-                            onError = { error = it }
-                        )
+            }
+
+            if (sessionManager.pinEnabled) {
+                PinKeypad(
+                    pinLength = pin.length,
+                    showBiometric = sessionManager.biometricEnabled,
+                    onDigit = { d ->
+                        error = null
+                        if (pin.length < 6) pin += d
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    onBackspace = {
+                        if (pin.isNotEmpty()) pin = pin.dropLast(1)
+                    },
+                    onSubmit = ::submitPin,
+                    onBiometricClick = ::triggerBiometric
+                )
+                if (verifying) {
+                    Spacer(Modifier.height(16.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                }
+            } else if (sessionManager.biometricEnabled) {
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = ::triggerBiometric,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
                 ) {
-                    Icon(Icons.Filled.Fingerprint, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Use Biometric")
+                    Text("Unlock with Biometrics", fontWeight = FontWeight.Bold)
                 }
             }
         }

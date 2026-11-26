@@ -1,9 +1,14 @@
 package com.cashcue.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,9 +30,20 @@ import com.cashcue.app.ui.components.AnimatedProgressBar
 import com.cashcue.app.ui.components.ListSkeleton
 import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
+import com.cashcue.app.ui.components.parseHexColor
 import com.cashcue.app.ui.formatInr
-import com.cashcue.app.ui.theme.PrimaryIndigoBright
 import kotlinx.coroutines.launch
+
+private val COLOR_OPTIONS = listOf(
+    "#10B981",
+    "#06B6D4",
+    "#3B82F6",
+    "#8B5CF6",
+    "#F59E0B",
+    "#F97316",
+    "#EC4899",
+    "#EF4444"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,7 +55,7 @@ fun CategoriesScreen(
     val scope = rememberCoroutineScope()
     var categories by remember { mutableStateOf<List<CategoryDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var showAdd by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
@@ -60,7 +76,7 @@ fun CategoriesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Categories", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("Smart Categories", fontWeight = FontWeight.ExtraBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
@@ -70,9 +86,10 @@ fun CategoriesScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showAdd = true },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = MaterialTheme.colorScheme.primary
+                onClick = { showAddSheet = true },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "Add Category")
             }
@@ -88,13 +105,15 @@ fun CategoriesScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(categories) { cat ->
+                items(categories, key = { it.id }) { cat ->
+                    val accent = parseHexColor(cat.color, MaterialTheme.colorScheme.primary)
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,12 +122,12 @@ fun CategoriesScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(PrimaryIndigoBright.copy(alpha = 0.14f)),
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(accent.copy(alpha = 0.16f)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Filled.Category, contentDescription = null, tint = PrimaryIndigoBright, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Filled.Category, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                                     }
                                     Column {
                                         Text(cat.name, fontWeight = FontWeight.Bold)
@@ -121,7 +140,7 @@ fun CategoriesScreen(
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text(formatInr(cat.totalAmount), fontWeight = FontWeight.Bold)
+                                        Text(formatInr(cat.totalAmount), fontWeight = FontWeight.ExtraBold)
                                         Text("${cat.transactionCount} txns", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (!cat.isDefault) {
@@ -144,7 +163,7 @@ fun CategoriesScreen(
 
                             AnimatedProgressBar(
                                 fraction = (cat.totalAmount / maxAmount).toFloat(),
-                                color = PrimaryIndigoBright,
+                                color = accent,
                                 height = 6.dp
                             )
 
@@ -162,39 +181,85 @@ fun CategoriesScreen(
         }
     }
 
-    if (showAdd) {
+    if (showAddSheet) {
         var name by remember { mutableStateOf("") }
         var keywords by remember { mutableStateOf("") }
+        var selectedColor by remember { mutableStateOf(COLOR_OPTIONS.first()) }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("New Custom Category", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Category Name") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                    OutlinedTextField(value = keywords, onValueChange = { keywords = it }, label = { Text("Keywords (comma separated)") }, shape = RoundedCornerShape(12.dp))
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (name.isBlank()) return@Button
-                    scope.launch {
-                        try {
-                            ApiClient.getService(sessionManager).createCategory(
-                                CreateCategoryRequest(name = name.trim(), keywords = keywords)
-                            )
-                            showAdd = false
-                            onShowToast("Category added", ToastType.SUCCESS)
-                            load()
-                        } catch (e: Exception) {
-                            onShowToast(e.message ?: "Failed to create category", ToastType.ERROR)
-                        }
+        ModalBottomSheet(
+            onDismissRequest = { showAddSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("New Custom Category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Category Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Category Color", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(COLOR_OPTIONS) { hex ->
+                        val color = parseHexColor(hex)
+                        val selected = selectedColor == hex
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(
+                                    width = if (selected) 3.dp else 0.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else color,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedColor = hex }
+                        )
                     }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAdd = false }) { Text("Cancel") }
+                }
+                OutlinedTextField(
+                    value = keywords,
+                    onValueChange = { keywords = it },
+                    label = { Text("Keywords (comma separated)") },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        if (name.isBlank()) return@Button
+                        scope.launch {
+                            try {
+                                ApiClient.getService(sessionManager).createCategory(
+                                    CreateCategoryRequest(
+                                        name = name.trim(),
+                                        color = selectedColor,
+                                        keywords = keywords
+                                    )
+                                )
+                                showAddSheet = false
+                                onShowToast("Category added", ToastType.SUCCESS)
+                                load()
+                            } catch (e: Exception) {
+                                onShowToast(e.message ?: "Failed to create category", ToastType.ERROR)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text("Save Category", fontWeight = FontWeight.Bold)
+                }
             }
-        )
+        }
     }
 }

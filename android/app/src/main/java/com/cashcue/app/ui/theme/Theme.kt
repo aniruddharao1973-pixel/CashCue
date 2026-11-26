@@ -7,22 +7,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val CreditGreen = Color(0xFF059669)
-val CreditGreenBright = Color(0xFF10B981)
-val CreditSoftLight = Color(0x1F059669)
-val DebitRed = Color(0xFFE11D48)
-val DebitRedBright = Color(0xFFFB7185)
-val DebitSoftLight = Color(0x1FE11D48)
-val PrimaryIndigo = Color(0xFF4F46E5)
-val PrimaryIndigoBright = Color(0xFF6366F1)
-val WarningAmber = Color(0xFFD97706)
+// CashCue Obsidian & Emerald Fintech Design Tokens
+val ObsidianBg = Color(0xFF07090D)
+val ObsidianSurface = Color(0xFF10151F)
+val ObsidianSurfaceAlt = Color(0xFF171E2C)
+val ObsidianBorder = Color(0xFF232D40)
 
-val HeroGradient = Brush.linearGradient(
-    colors = listOf(Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF0F172A))
+val PorcelainBg = Color(0xFFF4F6F8)
+val PureWhite = Color(0xFFFFFFFF)
+val LightSurfaceAlt = Color(0xFFECEFF4)
+val LightBorder = Color(0xFFE2E7F0)
+
+val EmeraldPrimary = Color(0xFF10B981)
+val EmeraldDark = Color(0xFF059669)
+val EmeraldLight = Color(0xFF34D399)
+val CyanPulse = Color(0xFF06B6D4)
+val RoseDebit = Color(0xFFF43F5E)
+val RoseBright = Color(0xFFFB7185)
+val AmberWarn = Color(0xFFF59E0B)
+
+// Semantic aliases used across screens & components
+val CreditGreen = EmeraldDark
+val CreditGreenBright = EmeraldPrimary
+val DebitRed = RoseDebit
+val DebitRedBright = RoseBright
+val PrimaryIndigoBright = EmeraldPrimary
+val WarningAmber = AmberWarn
+
+val HeroObsidianGradient = Brush.linearGradient(
+    colors = listOf(Color(0xFF0B111A), Color(0xFF0D1E22), Color(0xFF071312))
 )
 
+val HeroGradient = HeroObsidianGradient
+
 val CreditHeroGradient = Brush.linearGradient(
-    colors = listOf(Color(0xFF065F46), Color(0xFF059669))
+    colors = listOf(Color(0xFF064E3B), Color(0xFF059669))
 )
 
 val DebitHeroGradient = Brush.linearGradient(
@@ -32,41 +51,55 @@ val DebitHeroGradient = Brush.linearGradient(
 fun bankCardGradient(bankName: String): Brush {
     val lower = bankName.lowercase()
     return when {
-        "kotak" in lower -> Brush.linearGradient(listOf(Color(0xFFB91C1C), Color(0xFF1E293B)))
-        "hdfc" in lower -> Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF0F172A)))
-        "sbi" in lower || "state bank" in lower -> Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF1E3A8A)))
-        "icici" in lower -> Brush.linearGradient(listOf(Color(0xFFC2410C), Color(0xFF451A03)))
-        "axis" in lower -> Brush.linearGradient(listOf(Color(0xFF9F1239), Color(0xFF3B0764)))
-        else -> Brush.linearGradient(listOf(Color(0xFF4338CA), Color(0xFF0F172A)))
+        "kotak" in lower -> Brush.linearGradient(listOf(Color(0xFF991B1B), Color(0xFF450A0A), Color(0xFF0F172A)))
+        "hdfc" in lower -> Brush.linearGradient(listOf(Color(0xFF1E40AF), Color(0xFF0F172A)))
+        "sbi" in lower || "state bank" in lower -> Brush.linearGradient(listOf(Color(0xFF0369A1), Color(0xFF172554)))
+        "icici" in lower -> Brush.linearGradient(listOf(Color(0xFF9A3412), Color(0xFF431407), Color(0xFF18181B)))
+        "axis" in lower -> Brush.linearGradient(listOf(Color(0xFF881337), Color(0xFF3B0764)))
+        else -> Brush.linearGradient(listOf(Color(0xFF065F46), Color(0xFF0F172A)))
     }
 }
 
 private val LightColors = lightColorScheme(
-    primary = PrimaryIndigo,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF1E1B4B),
-    background = Color(0xFFF6F8FC),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFEEF2F6),
-    onBackground = Color(0xFF0F172A),
-    onSurface = Color(0xFF0F172A),
+    primary = EmeraldDark,
+    onPrimary = PureWhite,
+    primaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = Color(0xFF022C22),
+    secondary = CyanPulse,
+    onSecondary = PureWhite,
+    secondaryContainer = Color(0xFFCFFAFE),
+    onSecondaryContainer = Color(0xFF083344),
+    background = PorcelainBg,
+    surface = PureWhite,
+    surfaceVariant = LightSurfaceAlt,
+    onBackground = Color(0xFF0A0F1A),
+    onSurface = Color(0xFF0A0F1A),
     onSurfaceVariant = Color(0xFF64748B),
-    outlineVariant = Color(0xFFE2E8F0)
+    outlineVariant = LightBorder,
+    error = Color(0xFFE11D48),
+    errorContainer = Color(0xFFFFE4E6),
+    onErrorContainer = Color(0xFF881337)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = PrimaryIndigoBright,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF1E1B4B),
-    onPrimaryContainer = Color(0xFFE0E7FF),
-    background = Color(0xFF070B14),
-    surface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFF1E293B),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF8FAFC),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFF283548)
+    primary = EmeraldPrimary,
+    onPrimary = Color(0xFF022C22),
+    primaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = CyanPulse,
+    onSecondary = Color(0xFF042F2E),
+    secondaryContainer = Color(0xFF164E63),
+    onSecondaryContainer = Color(0xFFCFFAFE),
+    background = ObsidianBg,
+    surface = ObsidianSurface,
+    surfaceVariant = ObsidianSurfaceAlt,
+    onBackground = Color(0xFFF4F6FA),
+    onSurface = Color(0xFFF4F6FA),
+    onSurfaceVariant = Color(0xFF8B95A9),
+    outlineVariant = ObsidianBorder,
+    error = RoseBright,
+    errorContainer = Color(0xFF4C0519),
+    onErrorContainer = Color(0xFFFDA4AF)
 )
 
 @Composable

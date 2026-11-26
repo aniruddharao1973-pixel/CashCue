@@ -1,22 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, CreditCard, Edit2, Landmark, Plus, Trash2, X } from 'lucide-react';
+import { ChevronRight, Edit2, Landmark, Plus, Trash2, X } from 'lucide-react';
 import { bankApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/format';
-import { CardSkeleton } from '../components/Skeleton';
+import BankCardVisual from '../components/BankCardVisual';
 import EmptyState from '../components/EmptyState';
-
-function getBankThemeClass(bankName) {
-  const lower = String(bankName || '').toLowerCase();
-  if (lower.includes('kotak')) return 'bank-kotak';
-  if (lower.includes('hdfc')) return 'bank-hdfc';
-  if (lower.includes('sbi') || lower.includes('state bank')) return 'bank-sbi';
-  if (lower.includes('icici')) return 'bank-icici';
-  if (lower.includes('axis')) return 'bank-axis';
-  return 'bank-default';
-}
+import { CardSkeleton } from '../components/Skeleton';
 
 export default function BankAccountsPage() {
   const { user } = useAuth();
@@ -97,7 +88,7 @@ export default function BankAccountsPage() {
     try {
       await bankApi.toggleTracking(bank.id, !bank.trackingEnabled);
       toast.info(
-        `Notification tracking ${!bank.trackingEnabled ? 'enabled' : 'disabled'} for ${bank.bankName}`
+        `Notification tracking ${!bank.trackingEnabled ? 'enabled' : 'paused'} for ${bank.bankName}`
       );
       loadBanks();
     } catch (err) {
@@ -120,17 +111,40 @@ export default function BankAccountsPage() {
     }
   };
 
+  const activeTrackingCount = banks.filter((b) => b.trackingEnabled).length;
+  const totalVolume = banks.reduce(
+    (sum, b) => sum + Number(b.totalCredit || 0) + Number(b.totalDebit || 0),
+    0
+  );
+
   return (
     <div>
       <div className="page-header animate-in">
         <div>
-          <h1 className="page-title">Bank Accounts</h1>
-          <p className="page-subtitle">Manage linked accounts and control notification tracking</p>
+          <h1 className="page-title">Bank Accounts &amp; Sync</h1>
+          <p className="page-subtitle">
+            Physical bank wallet view with real-time notification capture controls
+          </p>
         </div>
-        <button className="btn btn-primary" onClick={() => openModal(null)}>
+        <button type="button" className="btn btn-primary" onClick={() => openModal(null)}>
           <Plus size={16} />
           <span>Add Bank Account</span>
         </button>
+      </div>
+
+      <div className="kpi-grid animate-in">
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Linked Accounts</div>
+          <div className="kpi-value">{banks.length}</div>
+        </div>
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Active Auto-Tracking</div>
+          <div className="kpi-value text-credit">{activeTrackingCount}</div>
+        </div>
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div className="kpi-label">Combined Tracked Volume</div>
+          <div className="kpi-value">{formatCurrency(totalVolume, currency)}</div>
+        </div>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -144,7 +158,7 @@ export default function BankAccountsPage() {
             title="No bank accounts yet"
             subtitle="Add a bank account manually or receive a bank notification to register one automatically."
             action={
-              <button className="btn btn-primary" onClick={() => openModal(null)}>
+              <button type="button" className="btn btn-primary" onClick={() => openModal(null)}>
                 <Plus size={16} />
                 <span>Add Bank Account</span>
               </button>
@@ -153,120 +167,133 @@ export default function BankAccountsPage() {
         </div>
       ) : (
         <div className="grid-3">
-          {banks.map((bank, idx) => (
-            <div
-              className={`card card-interactive animate-in stagger-${(idx % 6) + 1}`}
-              key={bank.id}
-            >
-              <div className={`bank-card-visual ${getBankThemeClass(bank.bankName)}`}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.74rem', opacity: 0.8, fontWeight: 700, textTransform: 'uppercase' }}>
-                    {bank.accountType}
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        background: 'rgba(255,255,255,0.16)',
-                        borderColor: 'rgba(255,255,255,0.2)',
-                        color: '#fff',
-                      }}
-                      onClick={() => openModal(bank)}
-                      title="Edit"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      style={{
-                        background: 'rgba(225,29,72,0.75)',
-                        borderColor: 'transparent',
-                        color: '#fff',
-                      }}
-                      onClick={() => handleDelete(bank)}
-                      title="Delete"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+          {banks.map((bank, idx) => {
+            const cr = Number(bank.totalCredit || 0);
+            const db = Number(bank.totalDebit || 0);
+            const total = Math.max(1, cr + db);
+            const inPct = cr + db > 0 ? Math.round((cr / total) * 100) : 50;
+
+            return (
+              <div
+                className={`card card-interactive animate-in stagger-${(idx % 6) + 1}`}
+                key={bank.id}
+                style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+              >
+                <BankCardVisual
+                  bank={bank}
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          background: 'rgba(255,255,255,0.16)',
+                          borderColor: 'rgba(255,255,255,0.2)',
+                          color: '#fff',
+                          padding: '5px 8px',
+                        }}
+                        onClick={() => openModal(bank)}
+                        title="Edit"
+                      >
+                        <Edit2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          background: 'rgba(225,29,72,0.8)',
+                          borderColor: 'transparent',
+                          color: '#fff',
+                          padding: '5px 8px',
+                        }}
+                        onClick={() => handleDelete(bank)}
+                        title="Delete"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </>
+                  }
+                />
+
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                      fontSize: '0.84rem',
+                    }}
+                  >
+                    <div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>Inflow</div>
+                      <strong className="text-credit tabular">
+                        {formatCurrency(bank.totalCredit, currency)}
+                      </strong>
+                    </div>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>Txns</div>
+                      <strong className="tabular">{bank.transactionCount}</strong>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>Outflow</div>
+                      <strong className="text-debit tabular">
+                        {formatCurrency(bank.totalDebit, currency)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="split-ratio-track" style={{ background: 'var(--surface-alt)' }}>
+                    <div className="split-ratio-in" style={{ width: `${inPct}%` }} />
+                    <div className="split-ratio-out" style={{ width: `${100 - inPct}%` }} />
                   </div>
                 </div>
 
-                <div style={{ fontWeight: 800, fontSize: '1.12rem', marginTop: 14 }}>{bank.bankName}</div>
                 <div
-                  className="mono"
                   style={{
                     display: 'flex',
+                    justifyContent: 'space-between',
                     alignItems: 'center',
-                    gap: 8,
-                    marginTop: 6,
-                    fontSize: '0.96rem',
-                    opacity: 0.92,
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border)',
                   }}
                 >
-                  <CreditCard size={16} />
-                  <span>{bank.accountNumberMasked}</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>Auto Notification Sync</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {bank.trackingEnabled ? 'Capturing payments automatically' : 'Capture paused'}
+                    </div>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={bank.trackingEnabled}
+                      onChange={() => handleToggleTracking(bank)}
+                    />
+                    <span className="slider" />
+                  </label>
                 </div>
-              </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '10px 4px',
-                  borderBottom: '1px solid var(--border)',
-                  marginBottom: 12,
-                  fontSize: '0.84rem',
-                }}
-              >
-                <div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Credits</div>
-                  <strong className="text-credit tabular">{formatCurrency(bank.totalCredit, currency)}</strong>
-                </div>
-                <div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Debits</div>
-                  <strong className="text-debit tabular">{formatCurrency(bank.totalDebit, currency)}</strong>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Txns</div>
-                  <strong className="tabular">{bank.transactionCount}</strong>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                <span
-                  className={`badge ${bank.trackingEnabled ? 'badge-credit' : 'badge-neutral'}`}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: '100%' }}
+                  onClick={() => navigate(`/transactions?bankAccountId=${bank.id}`)}
                 >
-                  Tracking: {bank.trackingEnabled ? 'Active' : 'Paused'}
-                </span>
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={bank.trackingEnabled}
-                    onChange={() => handleToggleTracking(bank)}
-                  />
-                  <span className="slider" />
-                </label>
+                  <span>View Bank Ledger</span>
+                  <ChevronRight size={15} />
+                </button>
               </div>
-
-              <button
-                className="btn"
-                style={{ width: '100%' }}
-                onClick={() => navigate(`/transactions?bankAccountId=${bank.id}`)}
-              >
-                <span>View Bank Transactions</span>
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {modalOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-card">
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0 }}>{editing ? 'Edit Bank Account' : 'Add Bank Account'}</h3>
-              <button className="btn btn-sm" onClick={() => setModalOpen(false)}>
+              <h3 style={{ margin: 0 }}>{editing ? 'Edit Bank Account' : 'Link Bank Account'}</h3>
+              <button type="button" className="btn btn-sm" onClick={() => setModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
@@ -282,7 +309,7 @@ export default function BankAccountsPage() {
                 />
               </div>
               <div className="field">
-                <label>Account Number (Last 4 digits or masked)</label>
+                <label>Account Number (Masked)</label>
                 <input
                   className="input mono"
                   value={form.accountNumberMasked}

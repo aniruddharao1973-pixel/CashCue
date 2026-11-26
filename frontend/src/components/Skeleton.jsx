@@ -3,17 +3,13 @@ import React from 'react';
 export function KpiSkeletonGrid() {
   return (
     <>
-      <div className="skeleton" style={{ height: 150, borderRadius: 20, marginBottom: 20 }} />
-      <div className="kpi-grid">
-        {Array.from({ length: 6 }).map((_, idx) => (
-          <div className="card" key={idx}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className="skeleton" style={{ width: '48%', height: 14 }} />
-              <div className="skeleton" style={{ width: 36, height: 36, borderRadius: 10 }} />
-            </div>
-            <div className="skeleton" style={{ width: '68%', height: 28, marginTop: 14 }} />
-          </div>
-        ))}
+      <div className="bento-top">
+        <div className="skeleton" style={{ height: 240, borderRadius: 24 }} />
+        <div className="skeleton" style={{ height: 240, borderRadius: 20 }} />
+      </div>
+      <div className="bento-mid">
+        <div className="skeleton" style={{ height: 320, borderRadius: 20 }} />
+        <div className="skeleton" style={{ height: 320, borderRadius: 20 }} />
       </div>
     </>
   );
@@ -35,13 +31,13 @@ export function TableSkeleton({ rows = 5 }) {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1 }}>
-            <div className="skeleton" style={{ width: 38, height: 38, borderRadius: 11 }} />
+            <div className="skeleton" style={{ width: 40, height: 40, borderRadius: 12 }} />
             <div style={{ flex: 1 }}>
-              <div className="skeleton" style={{ width: '42%', height: 14, marginBottom: 6 }} />
-              <div className="skeleton" style={{ width: '28%', height: 11 }} />
+              <div className="skeleton" style={{ width: '40%', height: 14, marginBottom: 7 }} />
+              <div className="skeleton" style={{ width: '26%', height: 11 }} />
             </div>
           </div>
-          <div className="skeleton" style={{ width: 88, height: 18 }} />
+          <div className="skeleton" style={{ width: 92, height: 18 }} />
         </div>
       ))}
     </div>
@@ -53,9 +49,9 @@ export function CardSkeleton({ count = 3 }) {
     <div className="grid-3">
       {Array.from({ length: count }).map((_, idx) => (
         <div className="card" key={idx}>
-          <div className="skeleton" style={{ width: '100%', height: 90, marginBottom: 14 }} />
-          <div className="skeleton" style={{ width: '60%', height: 14, marginBottom: 8 }} />
-          <div className="skeleton" style={{ width: '80%', height: 12 }} />
+          <div className="skeleton" style={{ width: '100%', height: 132, marginBottom: 14, borderRadius: 16 }} />
+          <div className="skeleton" style={{ width: '62%', height: 14, marginBottom: 8 }} />
+          <div className="skeleton" style={{ width: '84%', height: 12 }} />
         </div>
       ))}
     </div>

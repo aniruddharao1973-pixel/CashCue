@@ -1,12 +1,11 @@
 import React from 'react';
 
 const PALETTE = [
-  ['rgba(79, 70, 229, 0.14)', '#4f46e5'],
-  ['rgba(14, 165, 233, 0.14)', '#0284c7'],
-  ['rgba(168, 85, 247, 0.14)', '#9333ea'],
-  ['rgba(249, 115, 22, 0.14)', '#ea580c'],
-  ['rgba(20, 184, 166, 0.14)', '#0d9488'],
-  ['rgba(236, 72, 153, 0.14)', '#db2777'],
+  ['rgba(16, 185, 129, 0.14)', '#10b981'],
+  ['rgba(6, 182, 212, 0.14)', '#06b6d4'],
+  ['rgba(168, 85, 247, 0.14)', '#a855f7'],
+  ['rgba(249, 115, 22, 0.14)', '#f97316'],
+  ['rgba(236, 72, 153, 0.14)', '#ec4899'],
 ];
 
 function getInitials(label) {
@@ -19,7 +18,7 @@ function getInitials(label) {
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
-export default function AvatarBadge({ name, type = null }) {
+export default function AvatarBadge({ name, type = null, color = null }) {
   const initials = getInitials(name);
   let hash = 0;
   for (let i = 0; i < String(name || '').length; i++) {
@@ -27,7 +26,10 @@ export default function AvatarBadge({ name, type = null }) {
   }
 
   let [bg, fg] = PALETTE[Math.abs(hash) % PALETTE.length];
-  if (type === 'credit') {
+  if (color) {
+    bg = `${color}22`;
+    fg = color;
+  } else if (type === 'credit') {
     bg = 'var(--credit-soft)';
     fg = 'var(--credit)';
   } else if (type === 'debit') {

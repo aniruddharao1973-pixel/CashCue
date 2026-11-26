@@ -1,21 +1,20 @@
 package com.cashcue.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cashcue.app.data.local.SessionManager
@@ -25,12 +24,13 @@ import com.cashcue.app.data.model.TrackingToggleRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.ui.components.EmptyStateCard
 import com.cashcue.app.ui.components.ListSkeleton
+import com.cashcue.app.ui.components.PhysicalBankCard
 import com.cashcue.app.ui.components.StatusPill
 import com.cashcue.app.ui.components.ToastType
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
-import com.cashcue.app.ui.theme.bankCardGradient
+import com.cashcue.app.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,7 +43,7 @@ fun BankAccountsScreen(
     val scope = rememberCoroutineScope()
     var banks by remember { mutableStateOf<List<BankAccountDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
@@ -59,192 +59,227 @@ fun BankAccountsScreen(
 
     LaunchedEffect(Unit) { load() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Bank Accounts", fontWeight = FontWeight.ExtraBold) })
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add Bank")
-            }
-        }
-    ) { padding ->
-        if (loading) {
-            Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                ListSkeleton(count = 3)
-            }
-        } else if (banks.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding).padding(16.dp), contentAlignment = Alignment.Center) {
-                EmptyStateCard(
-                    icon = Icons.Filled.AccountBalance,
-                    title = "No bank accounts yet",
-                    subtitle = "Tap + to add a bank account or wait for an incoming bank notification."
+                Text("Bank Wallets", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                StatusPill(
+                    text = "${banks.count { it.trackingEnabled }} Active",
+                    containerColor = CreditGreenBright.copy(alpha = 0.14f),
+                    contentColor = CreditGreenBright
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(banks) { bank ->
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(bankCardGradient(bank.bankName))
-                                    .padding(16.dp)
-                            ) {
-                                Column {
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            bank.accountType.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.78f),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        ApiClient.getService(sessionManager).deleteBank(bank.id)
-                                                        onShowToast("Removed ${bank.bankName}", ToastType.SUCCESS)
-                                                        load()
-                                                    } catch (e: Exception) {
-                                                        onShowToast(e.message ?: "Delete failed", ToastType.ERROR)
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = Color.White)
-                                        }
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(
-                                        bank.bankName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                                        Text(
-                                            bank.accountNumberMasked,
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
 
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column {
-                                    Text("Credits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatInr(bank.totalCredit), color = CreditGreenBright, fontWeight = FontWeight.Bold)
-                                }
-                                Column {
-                                    Text("Debits", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatInr(bank.totalDebit), color = DebitRedBright, fontWeight = FontWeight.Bold)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("Txns", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${bank.transactionCount}", fontWeight = FontWeight.Bold)
-                                }
-                            }
+            if (loading) {
+                ListSkeleton(count = 3)
+            } else if (banks.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    EmptyStateCard(
+                        icon = Icons.Filled.AccountBalance,
+                        title = "No bank accounts yet",
+                        subtitle = "Tap + to add a bank account or wait for an incoming bank notification."
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(banks, key = { it.id }) { bank ->
+                        val totalFlow = (bank.totalCredit + bank.totalDebit).coerceAtLeast(1.0)
+                        val inFrac = if (bank.totalCredit + bank.totalDebit > 0) {
+                            (bank.totalCredit / totalFlow).toFloat().coerceIn(0f, 1f)
+                        } else 0.5f
 
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                StatusPill(
-                                    text = if (bank.trackingEnabled) "Tracking: Active" else "Tracking: Paused",
-                                    containerColor = if (bank.trackingEnabled) CreditGreenBright.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (bank.trackingEnabled) CreditGreenBright else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Switch(
-                                    checked = bank.trackingEnabled,
-                                    onCheckedChange = { enabled ->
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PhysicalBankCard(
+                                    bank = bank,
+                                    onDelete = {
                                         scope.launch {
                                             try {
-                                                ApiClient.getService(sessionManager)
-                                                    .toggleBankTracking(bank.id, TrackingToggleRequest(enabled))
-                                                onShowToast(
-                                                    "Tracking ${if (enabled) "enabled" else "paused"} for ${bank.bankName}",
-                                                    ToastType.INFO
-                                                )
+                                                ApiClient.getService(sessionManager).deleteBank(bank.id)
+                                                onShowToast("Removed ${bank.bankName}", ToastType.SUCCESS)
                                                 load()
-                                            } catch (_: Exception) {}
+                                            } catch (e: Exception) {
+                                                onShowToast(e.message ?: "Delete failed", ToastType.ERROR)
+                                            }
                                         }
                                     }
                                 )
-                            }
 
-                            OutlinedButton(
-                                onClick = { onViewBankTransactions(bank.id) },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("View Bank Transactions", fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("Inflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(formatInr(bank.totalCredit), color = CreditGreenBright, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Txns", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("${bank.transactionCount}", fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Outflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(formatInr(bank.totalDebit), color = DebitRedBright, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(DebitRedBright)
+                                ) {
+                                    if (inFrac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(inFrac)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(50))
+                                                .background(EmeraldPrimary)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("Notification Auto-Sync", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            if (bank.trackingEnabled) "Capturing alerts for this account" else "Paused",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = bank.trackingEnabled,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch {
+                                                try {
+                                                    ApiClient.getService(sessionManager)
+                                                        .toggleBankTracking(bank.id, TrackingToggleRequest(enabled))
+                                                    onShowToast(
+                                                        "Tracking ${if (enabled) "enabled" else "paused"} for ${bank.bankName}",
+                                                        ToastType.INFO
+                                                    )
+                                                    load()
+                                                } catch (_: Exception) {}
+                                            }
+                                        }
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onViewBankTransactions(bank.id) },
+                                    shape = RoundedCornerShape(13.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("View Bank Ledger", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+
+        FloatingActionButton(
+            onClick = { showAddSheet = true },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 92.dp)
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add Bank")
         }
     }
 
-    if (showAddDialog) {
+    if (showAddSheet) {
         var bankName by remember { mutableStateOf("") }
         var masked by remember { mutableStateOf("") }
         var accountType by remember { mutableStateOf("Savings") }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("Add Bank Account", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = bankName, onValueChange = { bankName = it }, label = { Text("Bank Name") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                    OutlinedTextField(value = masked, onValueChange = { masked = it }, label = { Text("Account Number (e.g. XXXX6272)") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                    OutlinedTextField(value = accountType, onValueChange = { accountType = it }, label = { Text("Account Type") }, singleLine = true, shape = RoundedCornerShape(12.dp))
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (bankName.isBlank()) return@Button
-                    scope.launch {
-                        try {
-                            ApiClient.getService(sessionManager).createBank(
-                                CreateBankRequest(bankName.trim(), masked.trim(), accountType.trim(), true)
-                            )
-                            showAddDialog = false
-                            onShowToast("Bank account added", ToastType.SUCCESS)
-                            load()
-                        } catch (e: Exception) {
-                            onShowToast(e.message ?: "Failed to add bank", ToastType.ERROR)
-                        }
+        ModalBottomSheet(
+            onDismissRequest = { showAddSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Link Bank Account", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                OutlinedTextField(
+                    value = bankName,
+                    onValueChange = { bankName = it },
+                    label = { Text("Bank Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = masked,
+                    onValueChange = { masked = it },
+                    label = { Text("Masked Account (e.g. XXXX6272)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Savings", "Current", "Credit Card", "Wallet")) { t ->
+                        FilterChip(
+                            selected = accountType == t,
+                            onClick = { accountType = t },
+                            label = { Text(t) }
+                        )
                     }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+                }
+                Button(
+                    onClick = {
+                        if (bankName.isBlank()) return@Button
+                        scope.launch {
+                            try {
+                                ApiClient.getService(sessionManager).createBank(
+                                    CreateBankRequest(bankName.trim(), masked.trim(), accountType, true)
+                                )
+                                showAddSheet = false
+                                onShowToast("Bank account added", ToastType.SUCCESS)
+                                load()
+                            } catch (e: Exception) {
+                                onShowToast(e.message ?: "Failed to add bank", ToastType.ERROR)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text("Save Bank Account", fontWeight = FontWeight.Bold)
+                }
             }
-        )
+        }
     }
 }
