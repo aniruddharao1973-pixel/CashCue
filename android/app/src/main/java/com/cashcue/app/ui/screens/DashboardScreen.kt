@@ -13,11 +13,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.DashboardSummary
 import com.cashcue.app.data.remote.ApiClient
+import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.shortDate
 import com.cashcue.app.ui.theme.CreditGreen
@@ -31,6 +36,8 @@ fun DashboardScreen(
     onOpenTransaction: (Int) -> Unit,
     onOpenCategories: () -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var summary by remember { mutableStateOf<DashboardSummary?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -41,6 +48,7 @@ fun DashboardScreen(
             loading = true
             error = null
             try {
+                BankNotificationListenerService.flushPending(context)
                 summary = ApiClient.getService(sessionManager).getDashboard()
             } catch (e: Exception) {
                 error = e.message ?: "Failed to load dashboard"
@@ -51,6 +59,16 @@ fun DashboardScreen(
     }
 
     LaunchedEffect(Unit) { load() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                load()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         topBar = {

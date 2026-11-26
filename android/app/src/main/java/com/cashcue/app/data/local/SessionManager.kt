@@ -1,9 +1,13 @@
 package com.cashcue.app.data.local
 
 import android.content.Context
+import com.cashcue.app.data.model.NotificationIngestRequest
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 
 class SessionManager(context: Context) {
     private val prefs = context.getSharedPreferences("cashcue_prefs", Context.MODE_PRIVATE)
+    private val gson = Gson()
 
     var token: String?
         get() = prefs.getString("jwt_token", null)
@@ -39,6 +43,39 @@ class SessionManager(context: Context) {
         get() = prefs.getString("last_notification_log", "No notifications captured yet")
             ?: "No notifications captured yet"
         set(value) = prefs.edit().putString("last_notification_log", value).apply()
+
+    @Synchronized
+    fun getPendingNotifications(): List<NotificationIngestRequest> {
+        val raw = prefs.getString("pending_notifications", null) ?: return emptyList()
+        return try {
+            val type = object : TypeToken<List<NotificationIngestRequest>>() {}.type
+            gson.fromJson<List<NotificationIngestRequest>>(raw, type) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun enqueuePendingNotification(req: NotificationIngestRequest) {
+        val current = getPendingNotifications().toMutableList()
+        val exists = current.any {
+            it.title == req.title && it.body == req.body && it.receivedAt == req.receivedAt
+        }
+        if (!exists) {
+            current.add(req)
+            val trimmed = if (current.size > 50) current.takeLast(50) else current
+            replacePendingNotifications(trimmed)
+        }
+    }
+
+    @Synchronized
+    fun replacePendingNotifications(list: List<NotificationIngestRequest>) {
+        if (list.isEmpty()) {
+            prefs.edit().remove("pending_notifications").apply()
+        } else {
+            prefs.edit().putString("pending_notifications", gson.toJson(list)).apply()
+        }
+    }
 
     fun isLoggedIn(): Boolean = !token.isNullOrBlank()
 

@@ -17,7 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 
 class BankNotificationListenerService : NotificationListenerService() {
@@ -27,6 +29,9 @@ class BankNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         SessionManager(applicationContext).listenerConnected = true
         Log.i(TAG, "CashCue notification listener connected")
+        serviceScope.launch {
+            flushPending(applicationContext)
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -37,6 +42,8 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+
         val pkg = sbn.packageName ?: ""
         if (pkg == packageName) return
 
@@ -73,24 +80,18 @@ class BankNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        val receivedAt = Instant.ofEpochMilli(sbn.postTime).toString()
+        val req = NotificationIngestRequest(
+            title = enrichedTitle,
+            body = body,
+            packageName = pkg,
+            receivedAt = Instant.ofEpochMilli(sbn.postTime).toString()
+        )
+        val label = "${appLabel.ifBlank { pkg }} (${parsed.type} ₹${parsed.amount})"
+
         serviceScope.launch {
-            try {
-                val res = ApiClient.getService(session).ingestNotification(
-                    NotificationIngestRequest(
-                        title = enrichedTitle,
-                        body = body,
-                        packageName = pkg,
-                        receivedAt = receivedAt
-                    )
-                )
-                session.lastNotificationLog =
-                    "${appLabel.ifBlank { pkg }}: ${res.status} (${parsed.type} ₹${parsed.amount})"
-                Log.i(TAG, "Ingested notification status=${res.status}")
-            } catch (e: Exception) {
-                session.lastNotificationLog =
-                    "Sync error for ${appLabel.ifBlank { pkg }}: ${e.message ?: "network error"}"
-                Log.e(TAG, "Failed to sync bank notification: ${e.message}")
+            val sent = syncWithRetry(session, req, label)
+            if (sent) {
+                flushPending(applicationContext)
             }
         }
     }
@@ -112,6 +113,51 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "CashCueNotifListener"
+        private val retryDelaysMs = longArrayOf(0L, 2000L, 5000L)
+
+        suspend fun syncWithRetry(
+            session: SessionManager,
+            req: NotificationIngestRequest,
+            label: String
+        ): Boolean {
+            var lastError: String? = null
+            for (waitMs in retryDelaysMs) {
+                if (waitMs > 0) delay(waitMs)
+                try {
+                    val res = ApiClient.getService(session).ingestNotification(req)
+                    session.lastNotificationLog = "$label -> ${res.status}"
+                    Log.i(TAG, "Ingested $label status=${res.status}")
+                    return true
+                } catch (e: Exception) {
+                    lastError = e.message ?: "network error"
+                    Log.w(TAG, "Attempt failed for $label: $lastError")
+                }
+            }
+            session.enqueuePendingNotification(req)
+            session.lastNotificationLog = "Queued for retry ($label): $lastError"
+            return false
+        }
+
+        suspend fun flushPending(context: Context) {
+            withContext(Dispatchers.IO) {
+                val session = SessionManager(context.applicationContext)
+                if (!session.isLoggedIn()) return@withContext
+                val pending = session.getPendingNotifications()
+                if (pending.isEmpty()) return@withContext
+
+                val remaining = mutableListOf<NotificationIngestRequest>()
+                val api = ApiClient.getService(session)
+                for (item in pending) {
+                    try {
+                        val res = api.ingestNotification(item)
+                        session.lastNotificationLog = "Flushed queued: ${item.title} -> ${res.status}"
+                    } catch (_: Exception) {
+                        remaining.add(item)
+                    }
+                }
+                session.replacePendingNotifications(remaining)
+            }
+        }
 
         fun isNotificationServiceEnabled(context: Context): Boolean {
             val flat = Settings.Secure.getString(

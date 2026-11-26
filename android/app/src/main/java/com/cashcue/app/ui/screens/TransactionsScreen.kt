@@ -10,14 +10,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.BankAccountDto
 import com.cashcue.app.data.model.CategoryDto
 import com.cashcue.app.data.model.CreateTransactionRequest
 import com.cashcue.app.data.model.TransactionDto
 import com.cashcue.app.data.remote.ApiClient
+import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.shortDate
 import com.cashcue.app.ui.theme.CreditGreen
@@ -31,6 +36,8 @@ fun TransactionsScreen(
     initialBankId: Int? = null,
     onOpenDetail: (Int) -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var selectedType by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
@@ -45,6 +52,7 @@ fun TransactionsScreen(
         scope.launch {
             loading = true
             try {
+                BankNotificationListenerService.flushPending(context)
                 val api = ApiClient.getService(sessionManager)
                 val txRes = api.listTransactions(
                     type = if (selectedType == "all") null else selectedType,
@@ -62,6 +70,16 @@ fun TransactionsScreen(
     }
 
     LaunchedEffect(selectedType, bankFilterId) { load() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                load()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         topBar = {
