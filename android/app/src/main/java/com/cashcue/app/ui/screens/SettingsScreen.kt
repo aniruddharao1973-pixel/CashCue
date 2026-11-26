@@ -42,6 +42,8 @@ fun SettingsScreen(
     var notifPermissionGranted by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
     }
+    var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
+    var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -106,9 +108,18 @@ fun SettingsScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Notification Access Permission", fontWeight = FontWeight.Bold)
                     Text(
-                        if (notifPermissionGranted) "Active — Bank notifications are monitored automatically."
-                        else "Not granted — Grant Notification Access so CashCue can detect bank alerts.",
+                        if (notifPermissionGranted) {
+                            if (listenerBound) "Active — Listener bound and monitoring bank notifications."
+                            else "Permission granted — Tap Refresh Status or toggle access off/on if service is paused by battery saver."
+                        } else {
+                            "Not granted — Grant Notification Access so CashCue can detect bank alerts."
+                        },
                         style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Last event: $lastNotifLog",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
@@ -116,6 +127,11 @@ fun SettingsScreen(
                         }) { Text("Open Android Settings") }
                         OutlinedButton(onClick = {
                             notifPermissionGranted = BankNotificationListenerService.isNotificationServiceEnabled(context)
+                            if (notifPermissionGranted) {
+                                BankNotificationListenerService.requestServiceRebind(context)
+                            }
+                            listenerBound = sessionManager.listenerConnected
+                            lastNotifLog = sessionManager.lastNotificationLog
                             scope.launch {
                                 try {
                                     ApiClient.getService(sessionManager).updatePreferences(

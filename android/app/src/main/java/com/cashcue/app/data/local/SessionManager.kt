@@ -31,6 +31,15 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("biometric_enabled", false)
         set(value) = prefs.edit().putBoolean("biometric_enabled", value).apply()
 
+    var listenerConnected: Boolean
+        get() = prefs.getBoolean("listener_connected", false)
+        set(value) = prefs.edit().putBoolean("listener_connected", value).apply()
+
+    var lastNotificationLog: String
+        get() = prefs.getString("last_notification_log", "No notifications captured yet")
+            ?: "No notifications captured yet"
+        set(value) = prefs.edit().putString("last_notification_log", value).apply()
+
     fun isLoggedIn(): Boolean = !token.isNullOrBlank()
 
     fun clearAuth() {

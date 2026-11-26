@@ -36,7 +36,7 @@ object BankNotificationParser {
         "State Bank of India" to Regex("\\b(sbi|state\\s*bank\\s*of\\s*india)\\b", RegexOption.IGNORE_CASE),
         "ICICI Bank" to Regex("\\b(icici(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
         "Axis Bank" to Regex("\\b(axis(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
-        "Kotak Mahindra Bank" to Regex("\\b(kotak(?:\\s*mahindra)?(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
+        "Kotak Mahindra Bank" to Regex("\\b(kotak(?:\\s*mahindra)?(?:\\s*bank)?|kbank)\\b", RegexOption.IGNORE_CASE),
         "Punjab National Bank" to Regex("\\b(pnb|punjab\\s*national\\s*bank)\\b", RegexOption.IGNORE_CASE),
         "Bank of Baroda" to Regex("\\b(bob|bank\\s*of\\s*baroda)\\b", RegexOption.IGNORE_CASE),
         "Canara Bank" to Regex("\\b(canara(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
@@ -50,6 +50,7 @@ object BankNotificationParser {
 
     private val primaryDebitRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:debited|deducted|charged|spent)\\b", RegexOption.IGNORE_CASE)
     private val primaryCreditRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:credited|deposited|refunded)\\b", RegexOption.IGNORE_CASE)
+    private val incomingYouCreditRegex = Regex("\\b(?:has\\s+)?(?:paid|sent|transferred)\\s+you\\b|\\byou\\s+(?:received|got)\\b", RegexOption.IGNORE_CASE)
     private val debitRegex = Regex("\\b(debited|spent|paid|withdrawn|sent|deducted|purchase\\s+of|charged|dr\\.?)\\b", RegexOption.IGNORE_CASE)
     private val creditRegex = Regex("\\b(credited|received|deposited|refunded|cr\\.?)\\b", RegexOption.IGNORE_CASE)
 
@@ -117,6 +118,7 @@ object BankNotificationParser {
     private fun detectType(text: String): String? {
         if (primaryDebitRegex.containsMatchIn(text)) return "debit"
         if (primaryCreditRegex.containsMatchIn(text)) return "credit"
+        if (incomingYouCreditRegex.containsMatchIn(text)) return "credit"
         val d = debitRegex.find(text)
         val c = creditRegex.find(text)
         return when {
@@ -142,10 +144,25 @@ object BankNotificationParser {
         val slashMatch = Regex("\\bUPI/(?:DR|CR)/[A-Za-z0-9]+/([^/\\s;,.]+)", RegexOption.IGNORE_CASE).find(text)
         if (slashMatch != null) return slashMatch.groupValues[1].trim()
 
+        val cleanedPrefixText = text.replace(
+            Regex("^(?:gpay|google\\s*pay|phonepe|paytm|bhim(?:\\s*upi)?|amazon\\s*pay|cred|kotak(?:\\s*mahindra)?(?:\\s*bank)?|hdfc(?:\\s*bank)?|icici(?:\\s*bank)?|axis(?:\\s*bank)?|sbi)\\s*[-:|]\\s*", RegexOption.IGNORE_CASE),
+            ""
+        )
+        if (type == "credit") {
+            val beforePaidYou = Regex("^([A-Za-z0-9@._&\\-\\s]{2,50}?)\\s+(?:has\\s+)?(?:paid|sent|transferred)\\s+you\\b", RegexOption.IGNORE_CASE)
+                .find(cleanedPrefixText)
+            if (beforePaidYou != null) {
+                val sender = beforePaidYou.groupValues[1].replace(Regex("\\s+"), " ").trim()
+                if (sender.isNotBlank() && !Regex("^(someone|user|you)$", RegexOption.IGNORE_CASE).matches(sender)) {
+                    return sender
+                }
+            }
+        }
+
         val regex = if (type == "debit") {
-            Regex("(?:paid\\s+to|sent\\s+to|transferred\\s+to|spent\\s+at|\\bto)\\s+(?!(?:rs\\.?|inr|₹)\\b)([A-Za-z0-9@._&\\-\\s]{2,40}?)(?=\\s+(?:on|via|ref|upi|utr|rrn|avl|bal)|[.;,\\n]|$)", RegexOption.IGNORE_CASE)
+            Regex("(?:paid\\s+to|sent\\s+to|transferred\\s+to|spent\\s+at|\\bto)\\s+(?!(?:rs\\.?|inr|₹)\\b)([A-Za-z0-9@._&\\-\\s]{2,40}?)(?=\\s+(?:on|via|ref|upi|utr|rrn|avl|bal|amount\\s+(?:credited|debited)|debited\\s+from|credited\\s+to)|[.;,\\n]|$)", RegexOption.IGNORE_CASE)
         } else {
-            Regex("(?:received\\s+from|from\\s+vpa|\\bfrom)\\s+(?!(?:rs\\.?|inr|₹)\\b)([A-Za-z0-9@._&\\-\\s]{2,40}?)(?=\\s+(?:on|via|ref|upi|utr|rrn|avl|bal)|[.;,\\n]|$)", RegexOption.IGNORE_CASE)
+            Regex("(?:received\\s+from|from\\s+vpa|\\bfrom)\\s+(?!(?:rs\\.?|inr|₹)\\b)([A-Za-z0-9@._&\\-\\s]{2,40}?)(?=\\s+(?:on|via|ref|upi|utr|rrn|avl|bal|amount\\s+(?:credited|debited)|credited\\s+to|debited\\s+from)|[.;,\\n]|$)", RegexOption.IGNORE_CASE)
         }
         val match = regex.find(text)
         if (match != null) {

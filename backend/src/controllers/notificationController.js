@@ -102,6 +102,94 @@ async function ingestNotification(req, res, next) {
       type: d.type,
     });
 
+    // Deduplicate companion notifications from bank app + UPI app (e.g. Kotak Bank + GPay) within +/- 3 minutes
+    const companionRes = await query(
+      `SELECT * FROM transactions
+       WHERE user_id = $1
+         AND source = 'notification'
+         AND type = $2
+         AND amount = $3
+         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 180
+       ORDER BY id DESC
+       LIMIT 1`,
+      [userId, d.type, d.amount, d.transactionDate]
+    );
+
+    if (companionRes.rows.length > 0) {
+      const existing = companionRes.rows[0];
+      const nextBankId = existing.bank_account_id || (bankAccount ? bankAccount.id : null);
+      const nextBankName =
+        existing.bank_name === 'Unknown Bank' && d.bankName !== 'Unknown Bank'
+          ? d.bankName
+          : existing.bank_name;
+      const nextMasked = existing.account_number_masked || d.accountNumberMasked || '';
+      const nextUpiRef = existing.upi_reference || d.upiReference || '';
+      const nextPaymentApp =
+        (!existing.payment_app || existing.payment_app === 'Bank SMS' || existing.payment_app === 'UPI') &&
+        d.paymentApp
+          ? d.paymentApp
+          : existing.payment_app;
+      const nextCounterparty =
+        d.counterparty && d.counterparty.length > (existing.counterparty || '').length
+          ? d.counterparty
+          : existing.counterparty;
+
+      await query(
+        `UPDATE transactions
+         SET bank_account_id = $1,
+             bank_name = $2,
+             account_number_masked = $3,
+             upi_reference = $4,
+             payment_app = $5,
+             counterparty = $6,
+             updated_at = NOW()
+         WHERE id = $7`,
+        [nextBankId, nextBankName, nextMasked, nextUpiRef, nextPaymentApp, nextCounterparty, existing.id]
+      );
+
+      await logNotification({
+        userId,
+        packageName,
+        title,
+        body: body || title,
+        status: 'duplicate',
+        reason: 'Merged companion app notification',
+        transactionId: existing.id,
+      });
+
+      const mergedRes = await query(
+        `SELECT t.*, c.name AS category_name, c.color AS category_color, c.icon AS category_icon
+         FROM transactions t
+         LEFT JOIN categories c ON t.category_id = c.id
+         WHERE t.id = $1`,
+        [existing.id]
+      );
+      const row = mergedRes.rows[0];
+      return res.status(200).json({
+        processed: false,
+        status: 'duplicate',
+        reason: 'Merged companion app notification',
+        transaction: {
+          id: row.id,
+          type: row.type,
+          amount: Number(row.amount),
+          bankAccountId: row.bank_account_id,
+          bankName: row.bank_name,
+          accountNumberMasked: row.account_number_masked,
+          categoryId: row.category_id,
+          categoryName: row.category_name || 'Others',
+          categoryColor: row.category_color || '#64748b',
+          transactionDate: row.transaction_date,
+          upiReference: row.upi_reference,
+          counterparty: row.counterparty,
+          paymentApp: row.payment_app,
+          description: row.description,
+          source: row.source,
+          rawNotification: row.raw_notification,
+        },
+      });
+    }
+
     try {
       const insertRes = await query(
         `INSERT INTO transactions (

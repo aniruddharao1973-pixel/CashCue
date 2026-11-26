@@ -13,7 +13,7 @@ const BANK_PATTERNS = [
   { name: 'State Bank of India', regex: /\b(sbi|state\s*bank\s*of\s*india)\b/i },
   { name: 'ICICI Bank', regex: /\b(icici(?:\s*bank)?)\b/i },
   { name: 'Axis Bank', regex: /\b(axis(?:\s*bank)?)\b/i },
-  { name: 'Kotak Mahindra Bank', regex: /\b(kotak(?:\s*mahindra)?(?:\s*bank)?)\b/i },
+  { name: 'Kotak Mahindra Bank', regex: /\b(kotak(?:\s*mahindra)?(?:\s*bank)?|kbank)\b/i },
   { name: 'Punjab National Bank', regex: /\b(pnb|punjab\s*national\s*bank)\b/i },
   { name: 'Bank of Baroda', regex: /\b(bob|bank\s*of\s*baroda)\b/i },
   { name: 'Canara Bank', regex: /\b(canara(?:\s*bank)?)\b/i },
@@ -50,12 +50,16 @@ function detectTransactionType(text) {
   const debitRegex = /\b(debited|spent|paid|withdrawn|sent|deducted|purchase\s+of|charged|dr\.?)\b/i;
   const creditRegex = /\b(credited|received|deposited|refunded|cr\.?)\b/i;
 
+  // Handle incoming peer-to-peer payment app alerts like "G SAVITHA KUMARI paid you ₹2,000.00"
+  const incomingYouCredit = /\b(?:has\s+)?(?:paid|sent|transferred)\s+you\b|\byou\s+(?:received|got)\b/i;
+
   // Handle combined phrasing like "Your A/c XX1234 is debited by Rs.500 and credited to..."
   const primaryAccountDebit = /(?:a\/c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:debited|deducted|charged|spent)\b/i;
   const primaryAccountCredit = /(?:a\/c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:credited|deposited|refunded)\b/i;
 
   if (primaryAccountDebit.test(text)) return 'debit';
   if (primaryAccountCredit.test(text)) return 'credit';
+  if (incomingYouCredit.test(text)) return 'credit';
 
   const debitMatch = text.match(debitRegex);
   const creditMatch = text.match(creditRegex);
@@ -136,14 +140,31 @@ function extractCounterparty(text, type) {
   // Check VPA / UPI handle
   const vpaMatch = text.match(/\b([a-zA-Z0-9._-]+@[a-zA-Z0-9]+)\b/);
 
+  const cleanedPrefixText = text.replace(
+    /^(?:gpay|google\s*pay|phonepe|paytm|bhim(?:\s*upi)?|amazon\s*pay|cred|kotak(?:\s*mahindra)?(?:\s*bank)?|hdfc(?:\s*bank)?|icici(?:\s*bank)?|axis(?:\s*bank)?|sbi)\s*[-:|]\s*/i,
+    ''
+  );
+
+  if (type === 'credit') {
+    const beforePaidYou = cleanedPrefixText.match(
+      /^([A-Za-z0-9@._&\-\s]{2,50}?)\s+(?:has\s+)?(?:paid|sent|transferred)\s+you\b/i
+    );
+    if (beforePaidYou && beforePaidYou[1]) {
+      const cleanedSender = beforePaidYou[1].replace(/\s+/g, ' ').trim();
+      if (cleanedSender && !/^(someone|user|you)$/i.test(cleanedSender)) {
+        return cleanedSender.slice(0, 120);
+      }
+    }
+  }
+
   const directionalPatterns = type === 'debit'
     ? [
-        /(?:paid\s+to|sent\s+to|transferred\s+to|spent\s+at|purchase\s+at|to\s+vpa|\bto)\s+(?!(?:rs\.?|inr|₹)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|if\s+not|from|using)|[.;,\n]|$)/i,
+        /(?:paid\s+to|sent\s+to|transferred\s+to|spent\s+at|purchase\s+at|to\s+vpa|\bto)\s+(?!(?:rs\.?|inr|₹)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|amount\s+(?:credited|debited)|debited\s+from|credited\s+to|if\s+not|from|using)|[.;,\n]|$)/i,
         /\bat\s+([A-Za-z0-9@._&\-\s]{2,45}?)(?=\s+(?:on|via|ref|upi|avl|bal)|[.;,\n]|$)/i,
       ]
     : [
-        /(?:received\s+from|deposited\s+by|from\s+vpa|\bfrom)\s+(?!(?:rs\.?|inr|₹)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|to|in)|[.;,\n]|$)/i,
-        /\bcredited\s+by\s+(?!(?:rs\.?|inr|₹|\d)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|to|in)|[.;,\n]|$)/i,
+        /(?:received\s+from|deposited\s+by|from\s+vpa|\bfrom)\s+(?!(?:rs\.?|inr|₹)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|amount\s+(?:credited|debited)|credited\s+to|debited\s+from|to|in)|[.;,\n]|$)/i,
+        /\bcredited\s+by\s+(?!(?:rs\.?|inr|₹|\d)\b)([A-Za-z0-9@._&\-\s]{2,50}?)(?=\s+(?:on|via|ref|upi|utr|rrn|avl|bal|available|amount\s+(?:credited|debited)|credited\s+to|debited\s+from|to|in)|[.;,\n]|$)/i,
       ];
 
   for (const regex of directionalPatterns) {

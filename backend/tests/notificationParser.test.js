@@ -160,3 +160,30 @@ test('parses UPI slash format counterparty and reference', () => {
   assert.equal(res.data.upiReference, '432112345678');
   assert.match(res.data.counterparty, /APOLLO/i);
 });
+
+test('parses Kotak Bank notification with app label prefix and masked account', () => {
+  const res = parseBankNotification({
+    title: 'Kotak Bank - ₹2,000 received from G SAVITHA KUM',
+    body: 'Amount credited to XX6272. Check out details.',
+    packageName: 'com.msf.kbank.mobile',
+  });
+  assert.equal(res.isValidTransaction, true);
+  assert.equal(res.data.type, 'credit');
+  assert.equal(res.data.amount, 2000);
+  assert.equal(res.data.bankName, 'Kotak Mahindra Bank');
+  assert.equal(res.data.accountNumberMasked, 'XXXX6272');
+  assert.equal(res.data.counterparty, 'G SAVITHA KUM');
+});
+
+test('parses GPay "paid you" notification as credit instead of debit', () => {
+  const res = parseBankNotification({
+    title: 'GPay - G SAVITHA KUMARI paid you ₹2,000.00',
+    body: 'Tap to view.',
+    packageName: 'com.google.android.apps.nbu.paisa.user',
+  });
+  assert.equal(res.isValidTransaction, true);
+  assert.equal(res.data.type, 'credit');
+  assert.equal(res.data.amount, 2000);
+  assert.equal(res.data.paymentApp, 'Google Pay');
+  assert.equal(res.data.counterparty, 'G SAVITHA KUMARI');
+});

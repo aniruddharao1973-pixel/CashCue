@@ -114,6 +114,39 @@ test('Ingests valid debit & credit notifications, ignores OTP & duplicates', asy
   assert.equal(otpRes.status, 200);
   assert.equal(otpRes.body.processed, false);
   assert.equal(otpRes.body.status, 'ignored');
+
+  // Companion app notifications (Kotak Bank + GPay for same ₹2,000 credit) should merge into 1 record
+  const kotakRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Bank - ₹2,000 received from G SAVITHA KUM',
+      body: 'Amount credited to XX6272. Check out details.',
+      packageName: 'com.msf.kbank.mobile',
+    });
+  assert.equal(kotakRes.status, 201);
+  assert.equal(kotakRes.body.transaction.type, 'credit');
+  assert.equal(kotakRes.body.transaction.bankName, 'Kotak Mahindra Bank');
+
+  const gpayCompanionRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'GPay - G SAVITHA KUMARI paid you ₹2,000.00',
+      body: 'Tap to view.',
+      packageName: 'com.google.android.apps.nbu.paisa.user',
+    });
+  assert.equal(gpayCompanionRes.status, 200);
+  assert.equal(gpayCompanionRes.body.processed, false);
+  assert.equal(gpayCompanionRes.body.status, 'duplicate');
+  assert.equal(gpayCompanionRes.body.transaction.bankName, 'Kotak Mahindra Bank');
+  assert.equal(gpayCompanionRes.body.transaction.paymentApp, 'Google Pay');
+  assert.equal(gpayCompanionRes.body.transaction.counterparty, 'G SAVITHA KUMARI');
+
+  // Clean up the extra ₹2,000 transaction so downstream dashboard totals test remains exact
+  await request(app)
+    .delete(`/api/transactions/${kotakRes.body.transaction.id}`)
+    .set('Authorization', `Bearer ${token}`);
 });
 
 test('Bank tracking toggle blocks incoming notifications when disabled', async () => {

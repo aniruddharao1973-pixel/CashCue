@@ -22,28 +22,52 @@ import java.time.Instant
 class BankNotificationListenerService : NotificationListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        SessionManager(applicationContext).listenerConnected = true
+        Log.i(TAG, "CashCue notification listener connected")
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        SessionManager(applicationContext).listenerConnected = false
+        Log.w(TAG, "CashCue notification listener disconnected")
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: ""
         if (pkg == packageName) return
 
         val extras = sbn.notification?.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val normalText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val body = if (bigText.length >= normalText.length) bigText else normalText
+        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty().trim()
+        val normalText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString(" ")?.trim().orEmpty()
 
-        if (title.isBlank() && body.isBlank()) return
+        val body = listOf(bigText, normalText, textLines).maxByOrNull { it.length }.orEmpty()
+        if (rawTitle.isBlank() && body.isBlank()) return
+
+        val appLabel = resolveAppLabel(pkg)
+        val enrichedTitle = when {
+            appLabel.isBlank() -> rawTitle
+            rawTitle.isBlank() -> appLabel
+            rawTitle.contains(appLabel, ignoreCase = true) -> rawTitle
+            else -> "$appLabel - $rawTitle"
+        }
 
         // Pre-filter on device so non-transaction alerts (OTP, promos, failed, etc.) are ignored immediately
-        val parsed = BankNotificationParser.parse(title, body, pkg)
+        val parsed = BankNotificationParser.parse(enrichedTitle, body, pkg)
         if (!parsed.isValidTransaction) {
             Log.d(TAG, "Ignored notification ($pkg): ${parsed.reason}")
             return
         }
 
         val session = SessionManager(applicationContext)
+        session.listenerConnected = true
         if (!session.isLoggedIn()) {
+            session.lastNotificationLog = "Detected ${parsed.type} ₹${parsed.amount}, but user is not logged in"
             Log.d(TAG, "User not logged in; skipping notification upload")
             return
         }
@@ -53,16 +77,30 @@ class BankNotificationListenerService : NotificationListenerService() {
             try {
                 val res = ApiClient.getService(session).ingestNotification(
                     NotificationIngestRequest(
-                        title = title,
+                        title = enrichedTitle,
                         body = body,
                         packageName = pkg,
                         receivedAt = receivedAt
                     )
                 )
+                session.lastNotificationLog =
+                    "${appLabel.ifBlank { pkg }}: ${res.status} (${parsed.type} ₹${parsed.amount})"
                 Log.i(TAG, "Ingested notification status=${res.status}")
             } catch (e: Exception) {
+                session.lastNotificationLog =
+                    "Sync error for ${appLabel.ifBlank { pkg }}: ${e.message ?: "network error"}"
                 Log.e(TAG, "Failed to sync bank notification: ${e.message}")
             }
+        }
+    }
+
+    private fun resolveAppLabel(pkg: String): String {
+        if (pkg.isBlank()) return ""
+        return try {
+            val appInfo = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(appInfo).toString().trim()
+        } catch (_: Exception) {
+            ""
         }
     }
 
@@ -82,6 +120,14 @@ class BankNotificationListenerService : NotificationListenerService() {
             if (TextUtils.isEmpty(flat)) return false
             val target = ComponentName(context, BankNotificationListenerService::class.java).flattenToString()
             return flat.split(":").any { it.equals(target, ignoreCase = true) }
+        }
+
+        fun requestServiceRebind(context: Context) {
+            try {
+                requestRebind(ComponentName(context, BankNotificationListenerService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "requestRebind failed: ${e.message}")
+            }
         }
 
         fun openNotificationAccessSettings(context: Context) {

@@ -59,4 +59,28 @@ class BankNotificationParserTest {
             ).isValidTransaction
         )
     }
+
+    @Test
+    fun parsesKotakAndGpayIncomingCredits() {
+        val kotak = BankNotificationParser.parse(
+            title = "Kotak Bank - ₹2,000 received from G SAVITHA KUM",
+            body = "Amount credited to XX6272. Check out details.",
+            packageName = "com.msf.kbank.mobile"
+        )
+        assertTrue(kotak.isValidTransaction)
+        assertEquals("credit", kotak.type)
+        assertEquals(2000.0, kotak.amount ?: 0.0, 0.01)
+        assertEquals("Kotak Mahindra Bank", kotak.bankName)
+        assertEquals("XXXX6272", kotak.accountNumberMasked)
+
+        val gpay = BankNotificationParser.parse(
+            title = "GPay - G SAVITHA KUMARI paid you ₹2,000.00",
+            body = "Tap to view.",
+            packageName = "com.google.android.apps.nbu.paisa.user"
+        )
+        assertTrue(gpay.isValidTransaction)
+        assertEquals("credit", gpay.type)
+        assertEquals(2000.0, gpay.amount ?: 0.0, 0.01)
+        assertEquals("G SAVITHA KUMARI", gpay.counterparty)
+    }
 }
