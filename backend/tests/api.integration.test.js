@@ -1,0 +1,277 @@
+process.env.NODE_ENV = 'test';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const request = require('supertest');
+
+const app = require('../src/app');
+const { pool, query } = require('../src/config/db');
+const { initDb } = require('../src/db/initDb');
+
+const testEmail = `cashcue_test_${Date.now()}@example.com`;
+let token = '';
+let userId = null;
+let bankId = null;
+let customCatId = null;
+let manualTxId = null;
+
+test.before(async () => {
+  await initDb();
+});
+
+test.after(async () => {
+  if (userId) {
+    await query('DELETE FROM users WHERE id = $1', [userId]);
+  }
+  await pool.end();
+});
+
+test('Health check responds with ok and connected database', async () => {
+  const res = await request(app).get('/api/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.status, 'ok');
+  assert.equal(res.body.database, 'connected');
+});
+
+test('Registers a user, seeds 10 default categories, and logs in', async () => {
+  const regRes = await request(app)
+    .post('/api/auth/register')
+    .send({
+      fullName: 'Aniruddha Test',
+      email: testEmail,
+      password: 'Password123',
+      phone: '9876543210',
+    });
+
+  assert.equal(regRes.status, 201);
+  assert.ok(regRes.body.token);
+  assert.equal(regRes.body.user.email, testEmail);
+  userId = regRes.body.user.id;
+
+  const loginRes = await request(app)
+    .post('/api/auth/login')
+    .send({ email: testEmail, password: 'Password123' });
+  assert.equal(loginRes.status, 200);
+  token = loginRes.body.token;
+
+  const catRes = await request(app)
+    .get('/api/categories')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(catRes.status, 200);
+  assert.equal(catRes.body.categories.length, 10);
+});
+
+test('Ingests valid debit & credit notifications, ignores OTP & duplicates', async () => {
+  const debitRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'HDFC Bank',
+      body: 'Amt Sent Rs.550.00 From HDFC Bank A/C *4321 To SWIGGY on 26-11-26 Ref 111122223333',
+      packageName: 'com.google.android.apps.nbu.paisa.user',
+    });
+  assert.equal(debitRes.status, 201);
+  assert.equal(debitRes.body.processed, true);
+  assert.equal(debitRes.body.transaction.type, 'debit');
+  assert.equal(debitRes.body.transaction.amount, 550);
+  assert.equal(debitRes.body.transaction.categoryName, 'Food');
+  bankId = debitRes.body.transaction.bankAccountId;
+
+  // Duplicate notification should be ignored
+  const dupRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'HDFC Bank',
+      body: 'Amt Sent Rs.550.00 From HDFC Bank A/C *4321 To SWIGGY on 26-11-26 Ref 111122223333',
+      packageName: 'com.google.android.apps.nbu.paisa.user',
+    });
+  assert.equal(dupRes.status, 200);
+  assert.equal(dupRes.body.processed, false);
+  assert.equal(dupRes.body.status, 'duplicate');
+
+  // Credit notification
+  const creditRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'HDFC Bank',
+      body: 'Your HDFC Bank A/C XX4321 is credited by Rs.15,000.00 from SALARY CORP Ref 444455556666',
+      packageName: 'com.android.mms',
+    });
+  assert.equal(creditRes.status, 201);
+  assert.equal(creditRes.body.transaction.type, 'credit');
+  assert.equal(creditRes.body.transaction.amount, 15000);
+
+  // OTP notification should be ignored
+  const otpRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'HDFC Bank',
+      body: '884422 is your OTP for Rs.5000 payment.',
+    });
+  assert.equal(otpRes.status, 200);
+  assert.equal(otpRes.body.processed, false);
+  assert.equal(otpRes.body.status, 'ignored');
+});
+
+test('Bank tracking toggle blocks incoming notifications when disabled', async () => {
+  const toggleOff = await request(app)
+    .patch(`/api/banks/${bankId}/tracking`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ trackingEnabled: false });
+  assert.equal(toggleOff.status, 200);
+  assert.equal(toggleOff.body.bank.trackingEnabled, false);
+
+  const blockedRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'HDFC Bank',
+      body: 'Amt Sent Rs.200.00 From HDFC Bank A/C *4321 To ZOMATO Ref 777788889999',
+    });
+  assert.equal(blockedRes.status, 200);
+  assert.equal(blockedRes.body.processed, false);
+  assert.equal(blockedRes.body.status, 'tracking_disabled');
+
+  // Re-enable tracking
+  await request(app)
+    .patch(`/api/banks/${bankId}/tracking`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ trackingEnabled: true });
+
+  const bankTxRes = await request(app)
+    .get(`/api/banks/${bankId}/transactions`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(bankTxRes.status, 200);
+  assert.equal(bankTxRes.body.transactions.length, 2);
+});
+
+test('Transactions CRUD, search, filters, and custom category work', async () => {
+  const catRes = await request(app)
+    .post('/api/categories')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'Books & Learning', icon: 'book', color: '#0ea5e9', keywords: 'udemy,coursera' });
+  assert.equal(catRes.status, 201);
+  customCatId = catRes.body.category.id;
+
+  const createRes = await request(app)
+    .post('/api/transactions')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      type: 'debit',
+      amount: 799,
+      bankAccountId: bankId,
+      counterparty: 'Udemy Course',
+      description: 'React mastery course',
+    });
+  assert.equal(createRes.status, 201);
+  manualTxId = createRes.body.transaction.id;
+  assert.equal(createRes.body.transaction.categoryId, customCatId);
+
+  const editRes = await request(app)
+    .put(`/api/transactions/${manualTxId}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ amount: 899, description: 'Updated React course' });
+  assert.equal(editRes.status, 200);
+  assert.equal(editRes.body.transaction.amount, 899);
+
+  const searchRes = await request(app)
+    .get('/api/transactions?type=debit&search=Udemy')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(searchRes.status, 200);
+  assert.equal(searchRes.body.transactions.length, 1);
+
+  const detailRes = await request(app)
+    .get(`/api/transactions/${manualTxId}`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(detailRes.status, 200);
+  assert.equal(detailRes.body.transaction.description, 'Updated React course');
+});
+
+test('Dashboard summary, reports, CSV & Excel exports work', async () => {
+  const dashRes = await request(app)
+    .get('/api/dashboard/summary')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(dashRes.status, 200);
+  assert.equal(dashRes.body.totalIncome, 15000);
+  assert.equal(dashRes.body.totalExpenses, 1449);
+  assert.equal(dashRes.body.monthlyChart.length, 6);
+
+  const dailyRes = await request(app)
+    .get('/api/reports/daily')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(dailyRes.status, 200);
+  assert.ok(dailyRes.body.days.length >= 28);
+
+  const monthlyRes = await request(app)
+    .get('/api/reports/monthly')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(monthlyRes.status, 200);
+  assert.equal(monthlyRes.body.months.length, 12);
+
+  const catRepRes = await request(app)
+    .get('/api/reports/categories')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(catRepRes.status, 200);
+  assert.ok(catRepRes.body.categories.length >= 2);
+
+  const csvRes = await request(app)
+    .get('/api/reports/export/csv')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(csvRes.status, 200);
+  assert.match(csvRes.headers['content-type'], /text\/csv/);
+  assert.match(csvRes.text, /SWIGGY/);
+
+  const xlsxRes = await request(app)
+    .get('/api/reports/export/excel')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(xlsxRes.status, 200);
+  assert.match(xlsxRes.headers['content-type'], /spreadsheetml/);
+});
+
+test('Settings PIN lock, preferences, backup and restore work', async () => {
+  const pinRes = await request(app)
+    .put('/api/settings/pin')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ enabled: true, pin: '2468' });
+  assert.equal(pinRes.status, 200);
+  assert.equal(pinRes.body.settings.pinEnabled, true);
+
+  const verifyOk = await request(app)
+    .post('/api/settings/pin/verify')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ pin: '2468' });
+  assert.equal(verifyOk.body.valid, true);
+
+  const verifyFail = await request(app)
+    .post('/api/settings/pin/verify')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ pin: '0000' });
+  assert.equal(verifyFail.body.valid, false);
+
+  const backupRes = await request(app)
+    .get('/api/settings/backup')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(backupRes.status, 200);
+  assert.equal(backupRes.body.transactions.length, 3);
+
+  // Delete manual transaction and restore from backup
+  await request(app)
+    .delete(`/api/transactions/${manualTxId}`)
+    .set('Authorization', `Bearer ${token}`);
+
+  const restoreRes = await request(app)
+    .post('/api/settings/restore')
+    .set('Authorization', `Bearer ${token}`)
+    .send(backupRes.body);
+  assert.equal(restoreRes.status, 200);
+  assert.equal(restoreRes.body.restoredTransactions, 1);
+
+  // Delete custom category
+  const delCatRes = await request(app)
+    .delete(`/api/categories/${customCatId}`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(delCatRes.status, 200);
+});

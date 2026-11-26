@@ -1,0 +1,99 @@
+package com.cashcue.app.data.remote
+
+import com.cashcue.app.data.model.*
+import com.google.gson.JsonObject
+import okhttp3.ResponseBody
+import retrofit2.http.*
+
+interface ApiService {
+    @POST("auth/login")
+    suspend fun login(@Body body: LoginRequest): AuthResponse
+
+    @POST("auth/register")
+    suspend fun register(@Body body: RegisterRequest): AuthResponse
+
+    @GET("auth/me")
+    suspend fun me(): MeResponse
+
+    @GET("dashboard/summary")
+    suspend fun getDashboardSummary(): DashboardSummary
+
+    @POST("notifications/ingest")
+    suspend fun ingestNotification(@Body body: NotificationIngestRequest): NotificationIngestResponse
+
+    @GET("transactions")
+    suspend fun listTransactions(
+        @Query("type") type: String? = null,
+        @Query("search") search: String? = null,
+        @Query("startDate") startDate: String? = null,
+        @Query("endDate") endDate: String? = null,
+        @Query("bankAccountId") bankAccountId: Int? = null,
+        @Query("limit") limit: Int = 100
+    ): TransactionListResponse
+
+    @GET("transactions/{id}")
+    suspend fun getTransaction(@Path("id") id: Int): TransactionDetailResponse
+
+    @POST("transactions")
+    suspend fun createTransaction(@Body body: TransactionRequest): TransactionDetailResponse
+
+    @PUT("transactions/{id}")
+    suspend fun updateTransaction(@Path("id") id: Int, @Body body: TransactionRequest): TransactionDetailResponse
+
+    @DELETE("transactions/{id}")
+    suspend fun deleteTransaction(@Path("id") id: Int): MessageResponse
+
+    @GET("banks")
+    suspend fun listBanks(): BankListResponse
+
+    @POST("banks")
+    suspend fun createBank(@Body body: BankRequest): BankSingleResponse
+
+    @PATCH("banks/{id}/tracking")
+    suspend fun toggleBankTracking(@Path("id") id: Int, @Body body: TrackingToggleRequest): BankSingleResponse
+
+    @DELETE("banks/{id}")
+    suspend fun deleteBank(@Path("id") id: Int): MessageResponse
+
+    @GET("categories")
+    suspend fun listCategories(): CategoryListResponse
+
+    @POST("categories")
+    suspend fun createCategory(@Body body: CategoryRequest): CategorySingleResponse
+
+    @DELETE("categories/{id}")
+    suspend fun deleteCategory(@Path("id") id: Int): MessageResponse
+
+    @GET("reports/daily")
+    suspend fun getDailyReport(@Query("month") month: String? = null): DailyReportResponse
+
+    @GET("reports/monthly")
+    suspend fun getMonthlyReport(@Query("year") year: String? = null): MonthlyReportResponse
+
+    @GET("reports/categories")
+    suspend fun getCategoryReport(@Query("type") type: String = "debit"): CategoryReportResponse
+
+    @GET("reports/export/csv")
+    suspend fun exportCsv(): ResponseBody
+
+    @GET("settings")
+    suspend fun getSettings(): SettingsResponse
+
+    @PUT("settings/profile")
+    suspend fun updateProfile(@Body body: ProfileUpdateRequest): SettingsResponse
+
+    @PUT("settings/preferences")
+    suspend fun updatePreferences(@Body body: PreferencesUpdateRequest): SettingsResponse
+
+    @PUT("settings/pin")
+    suspend fun updatePin(@Body body: PinUpdateRequest): SettingsResponse
+
+    @POST("settings/pin/verify")
+    suspend fun verifyPin(@Body body: PinVerifyRequest): PinVerifyResponse
+
+    @GET("settings/backup")
+    suspend fun exportBackup(): JsonObject
+
+    @POST("settings/restore")
+    suspend fun restoreBackup(@Body body: JsonObject): MessageResponse
+}

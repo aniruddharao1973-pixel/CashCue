@@ -1,0 +1,227 @@
+const { query } = require('../config/db');
+const { parseBankNotification } = require('../services/notificationParser');
+const { detectCategory } = require('../services/categoryDetector');
+
+async function logNotification({ userId, packageName, title, body, status, reason, transactionId = null }) {
+  await query(
+    `INSERT INTO notification_logs (user_id, package_name, title, body, status, reason, transaction_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [userId, packageName || '', title || '', body || '', status, reason || '', transactionId]
+  );
+}
+
+async function previewNotification(req, res) {
+  const { title = '', body = '', packageName = '', receivedAt = null } = req.body || {};
+  const result = parseBankNotification({ title, body, packageName, receivedAt });
+  return res.json(result);
+}
+
+async function ingestNotification(req, res, next) {
+  try {
+    const userId = req.user.id;
+    const { title = '', body = '', packageName = '', receivedAt = null } = req.body || {};
+
+    if (!String(body).trim() && !String(title).trim()) {
+      return res.status(400).json({ error: 'Notification title or body is required' });
+    }
+
+    const parsed = parseBankNotification({ title, body, packageName, receivedAt });
+    if (!parsed.isValidTransaction) {
+      await logNotification({
+        userId,
+        packageName,
+        title,
+        body: body || title,
+        status: 'ignored',
+        reason: parsed.reason,
+      });
+      return res.status(200).json({
+        processed: false,
+        status: 'ignored',
+        reason: parsed.reason,
+      });
+    }
+
+    const d = parsed.data;
+    const maskedAcc = d.accountNumberMasked || 'XXXX0000';
+
+    // Check existing bank account match
+    let bankAccount = null;
+    if (d.accountNumberMasked) {
+      const exactRes = await query(
+        `SELECT * FROM bank_accounts
+         WHERE user_id = $1 AND LOWER(bank_name) = LOWER($2) AND account_number_masked = $3
+         LIMIT 1`,
+        [userId, d.bankName, d.accountNumberMasked]
+      );
+      bankAccount = exactRes.rows[0] || null;
+    }
+
+    if (!bankAccount && d.bankName !== 'Unknown Bank') {
+      const bankOnlyRes = await query(
+        `SELECT * FROM bank_accounts
+         WHERE user_id = $1 AND LOWER(bank_name) = LOWER($2)
+         ORDER BY id ASC
+         LIMIT 1`,
+        [userId, d.bankName]
+      );
+      bankAccount = bankOnlyRes.rows[0] || null;
+    }
+
+    if (bankAccount && !bankAccount.tracking_enabled) {
+      await logNotification({
+        userId,
+        packageName,
+        title,
+        body: body || title,
+        status: 'tracking_disabled',
+        reason: `Tracking disabled for ${bankAccount.bank_name}`,
+      });
+      return res.status(200).json({
+        processed: false,
+        status: 'tracking_disabled',
+        reason: `Tracking disabled for ${bankAccount.bank_name}`,
+      });
+    }
+
+    if (!bankAccount && d.bankName !== 'Unknown Bank') {
+      const createdBank = await query(
+        `INSERT INTO bank_accounts (user_id, bank_name, account_number_masked, account_type, tracking_enabled)
+         VALUES ($1, $2, $3, 'Savings', TRUE)
+         ON CONFLICT (user_id, bank_name, account_number_masked) DO UPDATE SET updated_at = NOW()
+         RETURNING *`,
+        [userId, d.bankName, maskedAcc]
+      );
+      bankAccount = createdBank.rows[0];
+    }
+
+    const categoryId = await detectCategory(userId, {
+      counterparty: d.counterparty,
+      description: '',
+      rawNotification: d.rawNotification,
+      type: d.type,
+    });
+
+    try {
+      const insertRes = await query(
+        `INSERT INTO transactions (
+          user_id, bank_account_id, category_id, type, amount, bank_name,
+          account_number_masked, transaction_date, upi_reference, counterparty,
+          payment_app, description, source, raw_notification, notification_hash
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'notification', $13, $14)
+        RETURNING *`,
+        [
+          userId,
+          bankAccount ? bankAccount.id : null,
+          categoryId,
+          d.type,
+          d.amount,
+          d.bankName,
+          d.accountNumberMasked || (bankAccount ? bankAccount.account_number_masked : ''),
+          d.transactionDate,
+          d.upiReference,
+          d.counterparty,
+          d.paymentApp,
+          d.counterparty ? `${d.type === 'debit' ? 'Paid to' : 'Received from'} ${d.counterparty}` : `${d.bankName} ${d.type}`,
+          d.rawNotification,
+          d.notificationHash,
+        ]
+      );
+
+      const tx = insertRes.rows[0];
+      await logNotification({
+        userId,
+        packageName,
+        title,
+        body: body || title,
+        status: 'processed',
+        reason: 'Transaction recorded',
+        transactionId: tx.id,
+      });
+
+      const detailRes = await query(
+        `SELECT t.*, c.name AS category_name, c.color AS category_color, c.icon AS category_icon
+         FROM transactions t
+         LEFT JOIN categories c ON t.category_id = c.id
+         WHERE t.id = $1`,
+        [tx.id]
+      );
+      const row = detailRes.rows[0];
+
+      return res.status(201).json({
+        processed: true,
+        status: 'processed',
+        transaction: {
+          id: row.id,
+          type: row.type,
+          amount: Number(row.amount),
+          bankAccountId: row.bank_account_id,
+          bankName: row.bank_name,
+          accountNumberMasked: row.account_number_masked,
+          categoryId: row.category_id,
+          categoryName: row.category_name || 'Others',
+          categoryColor: row.category_color || '#64748b',
+          transactionDate: row.transaction_date,
+          upiReference: row.upi_reference,
+          counterparty: row.counterparty,
+          paymentApp: row.payment_app,
+          description: row.description,
+          source: row.source,
+          rawNotification: row.raw_notification,
+        },
+      });
+    } catch (insertErr) {
+      if (insertErr.code === '23505') {
+        await logNotification({
+          userId,
+          packageName,
+          title,
+          body: body || title,
+          status: 'duplicate',
+          reason: 'Duplicate transaction notification',
+        });
+        return res.status(200).json({
+          processed: false,
+          status: 'duplicate',
+          reason: 'Duplicate transaction notification',
+        });
+      }
+      throw insertErr;
+    }
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getNotificationLogs(req, res, next) {
+  try {
+    const { rows } = await query(
+      `SELECT id, package_name, title, body, status, reason, transaction_id, received_at
+       FROM notification_logs
+       WHERE user_id = $1
+       ORDER BY received_at DESC, id DESC
+       LIMIT 50`,
+      [req.user.id]
+    );
+    return res.json({
+      logs: rows.map((r) => ({
+        id: r.id,
+        packageName: r.package_name,
+        title: r.title,
+        body: r.body,
+        status: r.status,
+        reason: r.reason,
+        transactionId: r.transaction_id,
+        receivedAt: r.received_at,
+      })),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = {
+  previewNotification,
+  ingestNotification,
+  getNotificationLogs,
+};
