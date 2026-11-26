@@ -1458,6 +1458,33 @@ tbody tr.clickable:hover {
 .receipt-divider::before { left: -34px; }
 .receipt-divider::after { right: -34px; }
 
+.input-icon-wrap {
+  position: relative;
+}
+
+.input-icon-left {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.input-with-icon {
+  padding-left: 39px;
+}
+
+.auth-card-elevated {
+  width: 100%;
+  max-width: 448px;
+  padding: 32px 30px;
+  border-radius: 24px;
+  box-shadow: var(--shadow), 0 0 0 1px var(--border);
+}
+
 /* Auth Split Layout & Splash */
 .auth-split {
   min-height: 100vh;

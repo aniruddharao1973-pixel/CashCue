@@ -2,12 +2,17 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowDownLeft,
+  ArrowRight,
   ArrowUpRight,
   BellRing,
   Eye,
   EyeOff,
   Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
   ShieldOff,
+  User,
   Wallet,
 } from 'lucide-react';
 import { authApi } from '../api/client';
@@ -173,7 +178,7 @@ export default function AuthPage() {
       </section>
 
       <section style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
-        <div className="card animate-in" style={{ width: '100%', maxWidth: 430, padding: 30 }}>
+        <div className="card auth-card-elevated animate-in">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 22 }}>
             <div className="cc-brand-mark">
               <Wallet size={20} strokeWidth={2.4} />
@@ -240,36 +245,51 @@ export default function AuthPage() {
               <>
                 <div className="field">
                   <label>Full Name</label>
-                  <input
-                    className="input"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Aniruddha Rao"
-                    required
-                  />
+                  <div className="input-icon-wrap">
+                    <span className="input-icon-left">
+                      <User size={16} />
+                    </span>
+                    <input
+                      className="input input-with-icon"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Aniruddha Rao"
+                      required
+                    />
+                  </div>
                 </div>
                 <div className="field">
                   <label>Phone Number (optional)</label>
-                  <input
-                    className="input"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
-                  />
+                  <div className="input-icon-wrap">
+                    <span className="input-icon-left">
+                      <Phone size={16} />
+                    </span>
+                    <input
+                      className="input input-with-icon"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                    />
+                  </div>
                 </div>
               </>
             )}
 
             <div className="field">
               <label>Email Address</label>
-              <input
-                type="email"
-                className="input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                required
-              />
+              <div className="input-icon-wrap">
+                <span className="input-icon-left">
+                  <Mail size={16} />
+                </span>
+                <input
+                  type="email"
+                  className="input input-with-icon"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
+                />
+              </div>
             </div>
 
             <div className="field">
@@ -293,10 +313,13 @@ export default function AuthPage() {
                   </button>
                 )}
               </div>
-              <div style={{ position: 'relative' }}>
+              <div className="input-icon-wrap">
+                <span className="input-icon-left">
+                  <Lock size={16} />
+                </span>
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  className="input"
+                  className="input input-with-icon"
                   style={{ paddingRight: 42 }}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -329,12 +352,30 @@ export default function AuthPage() {
             <button
               type="submit"
               className="btn btn-primary"
-              style={{ width: '100%', padding: '11px 16px', marginTop: 6 }}
+              style={{ width: '100%', minHeight: 46, marginTop: 8, fontSize: '0.92rem' }}
               disabled={submitting}
             >
-              {submitting ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              <span>{submitting ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Account'}</span>
+              {!submitting && <ArrowRight size={16} />}
             </button>
           </form>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 18,
+              paddingTop: 14,
+              borderTop: '1px solid var(--border)',
+              fontSize: '0.76rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <ShieldCheck size={14} style={{ color: 'var(--primary)' }} />
+            <span>Protected by 4-Digit PIN Vault &amp; 60s Auto-Lock</span>
+          </div>
         </div>
       </section>
 
