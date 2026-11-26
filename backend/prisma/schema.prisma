@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                        Int               @id @default(autoincrement())
+  fullName                  String            @map("full_name") @db.VarChar(120)
+  email                     String            @unique @db.VarChar(255)
+  passwordHash              String            @map("password_hash")
+  phone                     String            @default("") @db.VarChar(30)
+  currency                  String            @default("INR") @db.VarChar(10)
+  theme                     String            @default("light") @db.VarChar(10)
+  pinHash                   String?           @map("pin_hash")
+  pinEnabled                Boolean           @default(false) @map("pin_enabled")
+  biometricEnabled          Boolean           @default(false) @map("biometric_enabled")
+  notificationAccessEnabled Boolean           @default(false) @map("notification_access_enabled")
+  createdAt                 DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  bankAccounts              BankAccount[]
+  categories                Category[]
+  transactions              Transaction[]
+  notificationLogs          NotificationLog[]
+
+  @@map("users")
+}
+
+model BankAccount {
+  id                  Int           @id @default(autoincrement())
+  userId              Int           @map("user_id")
+  bankName            String        @map("bank_name") @db.VarChar(120)
+  accountNumberMasked String        @default("XXXX0000") @map("account_number_masked") @db.VarChar(32)
+  accountType         String        @default("Savings") @map("account_type") @db.VarChar(40)
+  trackingEnabled     Boolean       @default(true) @map("tracking_enabled")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions        Transaction[]
+
+  @@unique([userId, bankName, accountNumberMasked])
+  @@map("bank_accounts")
+}
+
+model Category {
+  id           Int           @id @default(autoincrement())
+  userId       Int           @map("user_id")
+  name         String        @db.VarChar(80)
+  icon         String        @default("tag") @db.VarChar(40)
+  color        String        @default("#64748b") @db.VarChar(20)
+  isDefault    Boolean       @default(false) @map("is_default")
+  keywords     String[]      @default([])
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([userId, name])
+  @@map("categories")
+}
+
+model Transaction {
+  id                  Int               @id @default(autoincrement())
+  userId              Int               @map("user_id")
+  bankAccountId       Int?              @map("bank_account_id")
+  categoryId          Int?              @map("category_id")
+  type                String            @db.VarChar(10)
+  amount              Decimal           @db.Decimal(14, 2)
+  bankName            String            @default("Unknown Bank") @map("bank_name") @db.VarChar(120)
+  accountNumberMasked String            @default("") @map("account_number_masked") @db.VarChar(32)
+  transactionDate     DateTime          @default(now()) @map("transaction_date") @db.Timestamptz(6)
+  upiReference        String            @default("") @map("upi_reference") @db.VarChar(64)
+  counterparty        String            @default("") @db.VarChar(180)
+  paymentApp          String            @default("") @map("payment_app") @db.VarChar(80)
+  description         String            @default("")
+  source              String            @default("manual") @db.VarChar(20)
+  rawNotification     String            @default("") @map("raw_notification")
+  notificationHash    String?           @map("notification_hash") @db.VarChar(64)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccount         BankAccount?      @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  category            Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  notificationLogs    NotificationLog[]
+
+  @@unique([userId, notificationHash], map: "idx_transactions_dedup")
+  @@index([userId, transactionDate(sort: Desc)], map: "idx_transactions_user_date")
+  @@index([userId, type], map: "idx_transactions_user_type")
+  @@index([userId, bankAccountId], map: "idx_transactions_user_bank")
+  @@index([userId, categoryId], map: "idx_transactions_user_category")
+  @@map("transactions")
+}
+
+model NotificationLog {
+  id            Int          @id @default(autoincrement())
+  userId        Int          @map("user_id")
+  packageName   String       @default("") @map("package_name") @db.VarChar(160)
+  title         String       @default("") @db.VarChar(255)
+  body          String
+  status        String       @db.VarChar(24)
+  reason        String       @default("")
+  transactionId Int?         @map("transaction_id")
+  receivedAt    DateTime     @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, receivedAt(sort: Desc)], map: "idx_notification_logs_user")
+  @@map("notification_logs")
+}

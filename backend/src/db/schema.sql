@@ -60,8 +60,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_dedup
-  ON transactions(user_id, notification_hash)
-  WHERE notification_hash IS NOT NULL;
+  ON transactions(user_id, notification_hash);
 
 CREATE INDEX IF NOT EXISTS idx_transactions_user_date
   ON transactions(user_id, transaction_date DESC);

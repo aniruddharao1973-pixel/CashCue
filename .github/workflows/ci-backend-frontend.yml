@@ -49,9 +49,12 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres_ci_password
           PGDATABASE: payment_tracker
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/payment_tracker?schema=public
           JWT_SECRET: ci_test_jwt_secret_cashcue
         run: |
-          npm run db:init
+          npx prisma generate
+          npx prisma db push
+          npm run seed
           npm test
 
   frontend-build:

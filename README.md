@@ -28,7 +28,9 @@ Configure `backend/.env` (see `backend/.env.example`):
 ```bash
 cd backend
 npm install
-npm run db:init
+npx prisma generate
+npx prisma db push
+npm run seed
 npm test
 npm start
 ```
