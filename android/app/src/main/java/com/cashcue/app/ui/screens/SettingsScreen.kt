@@ -121,10 +121,17 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (!notifPermissionGranted) {
+                        Text(
+                            "Android 13+ tip: If blocked with 'App was denied access', tap App Info below -> 3 dots (or bottom) -> Allow restricted settings, then return and enable Notification Access.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             BankNotificationListenerService.openNotificationAccessSettings(context)
-                        }) { Text("Open Android Settings") }
+                        }) { Text("Notification Access") }
                         OutlinedButton(onClick = {
                             notifPermissionGranted = BankNotificationListenerService.isNotificationServiceEnabled(context)
                             if (notifPermissionGranted) {
@@ -141,6 +148,12 @@ fun SettingsScreen(
                             }
                         }) { Text("Refresh Status") }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            BankNotificationListenerService.openAppInfoSettings(context)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("App Info (Allow Restricted Settings)") }
                 }
             }
 
