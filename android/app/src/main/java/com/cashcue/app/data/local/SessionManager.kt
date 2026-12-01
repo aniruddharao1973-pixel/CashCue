@@ -139,6 +139,10 @@ class SessionManager(context: Context) {
         get() = prefs.getString("profile_photo", "") ?: ""
         set(value) = prefs.edit().putString("profile_photo", value).apply()
 
+    var setupPromptDismissed: Boolean
+        get() = prefs.getBoolean("setup_prompt_dismissed", false)
+        set(value) = prefs.edit().putBoolean("setup_prompt_dismissed", value).apply()
+
     @Synchronized
     fun getPendingNotifications(): List<NotificationIngestRequest> {
         val raw = prefs.getString("pending_notifications", null) ?: return emptyList()
@@ -184,6 +188,7 @@ class SessionManager(context: Context) {
             .remove("user_name")
             .remove("biometric_enabled")
             .remove("profile_photo")
+            .remove("setup_prompt_dismissed")
             .apply()
     }
 

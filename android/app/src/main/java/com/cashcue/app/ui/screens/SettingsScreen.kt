@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,9 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
@@ -28,8 +31,10 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,12 +46,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.AuthEventDto
 import com.cashcue.app.data.model.PinUpdateRequest
+import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.model.PreferencesUpdateRequest
 import com.cashcue.app.data.model.ProfileUpdateRequest
 import com.cashcue.app.data.model.SecurityActivityResponse
@@ -118,6 +126,8 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var showPinSheet by remember { mutableStateOf(false) }
+    var showServerPinDialog by remember { mutableStateOf(false) }
+    var showServerUrlDialog by remember { mutableStateOf(false) }
     var securityActivity by remember { mutableStateOf(SecurityActivityResponse()) }
     var activityTab by remember { mutableStateOf(0) } // 0 = Login Activity, 1 = Failed Attempts
     var loadingActivity by remember { mutableStateOf(false) }
@@ -203,32 +213,52 @@ fun SettingsScreen(
             }
         }
 
-        // Notification Listener Hero Card
+        // Notification Engine Hero Card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(HeroObsidianGradient)
+                .border(1.dp, EmeraldPrimary.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
                 .padding(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(
-                            if (notifPermissionGranted) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
-                            contentDescription = null,
-                            tint = if (notifPermissionGranted) EmeraldPrimary else WarningAmber
-                        )
-                        Text(
-                            "Notification Engine",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    (if (notifPermissionGranted && listenerBound) EmeraldPrimary else WarningAmber)
+                                        .copy(alpha = 0.16f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (notifPermissionGranted) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                                contentDescription = null,
+                                tint = if (notifPermissionGranted && listenerBound) EmeraldPrimary else WarningAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                "Notification Engine",
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = if (pendingCount > 0) "$pendingCount payment(s) queued" else "Real-time UPI & bank parser",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
                     }
                     StatusPill(
                         text = if (notifPermissionGranted) {
@@ -239,23 +269,66 @@ fun SettingsScreen(
                     )
                 }
 
+                // Compact live status tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Notification Access", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                            Text(
+                                text = if (notifPermissionGranted) "Allowed" else "Off",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (notifPermissionGranted) Color(0xFF6EE7B7) else Color(0xFFFCD34D)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Background Sync", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                            Text(
+                                text = if (batteryUnrestricted) "Unrestricted" else "Restricted",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (batteryUnrestricted) Color(0xFF6EE7B7) else Color(0xFFFCD34D)
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .padding(10.dp)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Text(
                         "Last event: $lastNotifLog",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f)
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 if (!notifPermissionGranted) {
                     Text(
-                        "Android 13+ tip: If denied, tap App Info below -> Allow restricted settings, then enable Notification Access.",
+                        "Android 13+ tip: If toggle is blocked, open App Info → ⋮ menu → Allow restricted settings, then enable Notification Access.",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.72f)
                     )
@@ -265,8 +338,17 @@ fun SettingsScreen(
                     Button(
                         onClick = { BankNotificationListenerService.openNotificationAccessSettings(context) },
                         shape = RoundedCornerShape(13.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1f).height(46.dp)
-                    ) { Text("Access Settings", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(
+                            text = "Access Settings",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
                     OutlinedButton(
                         onClick = {
@@ -293,55 +375,143 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(13.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier.weight(1f).height(46.dp)
-                    ) { Text(if (pendingCount > 0) "Sync ($pendingCount)" else "Refresh Status", fontWeight = FontWeight.SemiBold) }
+                    ) {
+                        Text(
+                            text = if (pendingCount > 0) "Sync ($pendingCount)" else "Refresh Status",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (!batteryUnrestricted) {
                     OutlinedButton(
                         onClick = { BankNotificationListenerService.openBatteryOptimizationSettings(context) },
                         shape = RoundedCornerShape(13.dp),
-                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.5f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCD34D)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp)
-                    ) { Text("Disable Battery Optimization (Recommended)") }
+                    ) {
+                        Icon(Icons.Filled.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "Allow Background Sync",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = { BankNotificationListenerService.openAppInfoSettings(context) },
-                    shape = RoundedCornerShape(13.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) { Text("App Info (Allow Restricted Settings)") }
+                if (!notifPermissionGranted) {
+                    OutlinedButton(
+                        onClick = { BankNotificationListenerService.openAppInfoSettings(context) },
+                        shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.9f)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text(
+                            text = "App Info (Restricted Settings)",
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 
         SectionCard(title = "Profile & Photo", icon = Icons.Filled.Person) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                ProfileAvatar(
-                    name = fullName.ifBlank { email.ifBlank { "CC" } },
-                    photoBase64 = profilePhoto,
-                    size = 74.dp,
-                    onClick = { photoPickerLauncher.launch("image/*") }
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(modifier = Modifier.size(76.dp)) {
+                    ProfileAvatar(
+                        name = fullName.ifBlank { email.ifBlank { "CC" } },
+                        photoBase64 = profilePhoto,
+                        size = 76.dp,
+                        onClick = { photoPickerLauncher.launch("image/*") }
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = EmeraldPrimary,
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .size(26.dp)
+                            .align(Alignment.BottomEnd)
+                            .clip(CircleShape)
+                            .clickable { photoPickerLauncher.launch("image/*") }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Filled.CameraAlt,
+                                contentDescription = "Change Photo",
+                                tint = Color(0xFF022C22),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = fullName.ifBlank { "CashCue User" },
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleSmall
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Email,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = email.ifBlank { "Signed in" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
                         OutlinedButton(
                             onClick = { photoPickerLauncher.launch("image/*") },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(34.dp)
                         ) {
-                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (profilePhoto.isBlank()) "Add Photo" else "Change", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (profilePhoto.isBlank()) "Add Photo" else "Change Photo",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         if (profilePhoto.isNotBlank()) {
                             TextButton(
@@ -356,26 +526,33 @@ fun SettingsScreen(
                                             onShowToast("Profile photo removed", ToastType.INFO)
                                         } catch (_: Exception) {}
                                     }
-                                }
-                            ) { Text("Remove") }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text("Remove", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
             }
 
-            Text("Email: $email", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = fullName,
                 onValueChange = { fullName = it },
                 label = { Text("Full Name") },
-                shape = RoundedCornerShape(13.dp),
+                leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Phone") },
-                shape = RoundedCornerShape(13.dp),
+                label = { Text("Phone Number") },
+                leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
@@ -385,6 +562,7 @@ fun SettingsScreen(
                             ApiClient.getService(sessionManager).updateProfile(
                                 ProfileUpdateRequest(fullName, phone, profilePhoto)
                             )
+                            sessionManager.userName = fullName
                             onShowToast("Profile updated", ToastType.SUCCESS)
                         } catch (e: Exception) {
                             onShowToast(e.message ?: "Update failed", ToastType.ERROR)
@@ -392,7 +570,7 @@ fun SettingsScreen(
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) { Text("Save Profile", fontWeight = FontWeight.Bold) }
         }
 
@@ -550,9 +728,9 @@ fun SettingsScreen(
             }
 
             val eventsList: List<AuthEventDto> = if (activityTab == 0) {
-                securityActivity.loginActivity.take(8)
+                securityActivity.loginActivity
             } else {
-                securityActivity.failedAttempts.take(8)
+                securityActivity.failedAttempts
             }
 
             if (eventsList.isEmpty()) {
@@ -562,34 +740,42 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                eventsList.forEach { evt ->
-                    val isFailed = activityTab == 1
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = if (isFailed) DebitRedBright else CreditGreenBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "${evt.deviceLabel} • ${evt.reason}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    eventsList.forEach { evt ->
+                        val isFailed = activityTab == 1
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (isFailed) Icons.Filled.Warning else Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = if (isFailed) DebitRedBright else CreditGreenBright,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "${evt.ipAddress.ifBlank { "Local" }} • ${evt.createdAt.take(16).replace("T", " ")}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "${evt.deviceLabel} • ${evt.reason}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${evt.ipAddress.ifBlank { "Local" }} • ${evt.createdAt.take(16).replace("T", " ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -631,45 +817,222 @@ fun SettingsScreen(
         }
 
         SectionCard(title = "Sync Server & Backup", icon = Icons.Filled.Backup) {
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("Backend API URL") },
-                singleLine = true,
-                shape = RoundedCornerShape(13.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        sessionManager.baseUrl = serverUrl
-                        ApiClient.reset()
-                        onShowToast("Backend URL updated", ToastType.SUCCESS)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(48.dp)
-                ) { Text("Save URL", fontWeight = FontWeight.Bold) }
-
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Backend API URL",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Hidden • Protected by 4-Digit PIN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = {
-                        scope.launch {
-                            try {
-                                val json = ApiClient.getService(sessionManager).exportBackup().toString()
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(Intent.EXTRA_SUBJECT, "CashCue Backup")
-                                    putExtra(Intent.EXTRA_TEXT, json)
-                                }
-                                onShowToast("Backup JSON ready", ToastType.SUCCESS)
-                                context.startActivity(Intent.createChooser(share, "Share Backup JSON"))
-                            } catch (e: Exception) {
-                                onShowToast(e.message ?: "Backup failed", ToastType.ERROR)
-                            }
+                        serverUrl = sessionManager.baseUrl
+                        if (pinEnabled) {
+                            showServerPinDialog = true
+                        } else {
+                            showServerUrlDialog = true
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(48.dp)
-                ) { Text("Export Backup") }
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Show", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        try {
+                            val json = ApiClient.getService(sessionManager).exportBackup().toString()
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "CashCue Backup")
+                                putExtra(Intent.EXTRA_TEXT, json)
+                            }
+                            onShowToast("Backup JSON ready", ToastType.SUCCESS)
+                            context.startActivity(Intent.createChooser(share, "Share Backup JSON"))
+                        } catch (e: Exception) {
+                            onShowToast(e.message ?: "Backup failed", ToastType.ERROR)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text("Export Backup JSON", fontWeight = FontWeight.SemiBold) }
+        }
+    }
+
+    if (showServerPinDialog) {
+        var verifyPinInput by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf<String?>(null) }
+        var verifyingPin by remember { mutableStateOf(false) }
+
+        fun verifyForServerUrl(candidate: String) {
+            if (candidate.length != 4 || verifyingPin) return
+            verifyingPin = true
+            pinError = null
+            scope.launch {
+                try {
+                    val res = ApiClient.getService(sessionManager).verifyPin(PinVerifyRequest(candidate))
+                    if (res.valid) {
+                        showServerPinDialog = false
+                        showServerUrlDialog = true
+                    } else {
+                        val left = res.attemptsRemaining?.let { " ($it left)" } ?: ""
+                        pinError = "Incorrect 4-digit PIN.$left"
+                        verifyPinInput = ""
+                    }
+                } catch (e: Exception) {
+                    pinError = e.message ?: "PIN verification failed"
+                    verifyPinInput = ""
+                } finally {
+                    verifyingPin = false
+                }
+            }
+        }
+
+        Dialog(onDismissRequest = { if (!verifyingPin) showServerPinDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Enter 4-Digit PIN",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Verify your Security PIN to view or edit the Backend API URL",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (pinError != null) {
+                        Text(
+                            text = pinError!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    PinKeypad(
+                        pinLength = verifyPinInput.length,
+                        maxDigits = 4,
+                        onDigit = { d ->
+                            pinError = null
+                            if (verifyPinInput.length < 4 && !verifyingPin) {
+                                val next = verifyPinInput + d
+                                verifyPinInput = next
+                                if (next.length == 4) {
+                                    verifyForServerUrl(next)
+                                }
+                            }
+                        },
+                        onBackspace = { if (verifyPinInput.isNotEmpty()) verifyPinInput = verifyPinInput.dropLast(1) },
+                        onClear = {
+                            pinError = null
+                            verifyPinInput = ""
+                        },
+                        onSubmit = { verifyForServerUrl(verifyPinInput) }
+                    )
+                    if (verifyingPin) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                    TextButton(onClick = { showServerPinDialog = false }, enabled = !verifyingPin) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showServerUrlDialog) {
+        Dialog(onDismissRequest = { showServerUrlDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Backend API URL",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Update the CashCue sync server endpoint used for notification uploads and account data.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("Server Endpoint URL") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showServerUrlDialog = false },
+                            shape = RoundedCornerShape(13.dp),
+                            modifier = Modifier.weight(1f).height(46.dp)
+                        ) { Text("Close") }
+                        Button(
+                            onClick = {
+                                sessionManager.baseUrl = serverUrl
+                                ApiClient.reset()
+                                showServerUrlDialog = false
+                                onShowToast("Backend URL updated", ToastType.SUCCESS)
+                            },
+                            shape = RoundedCornerShape(13.dp),
+                            modifier = Modifier.weight(1f).height(46.dp)
+                        ) { Text("Save URL", fontWeight = FontWeight.Bold) }
+                    }
+                }
             }
         }
     }

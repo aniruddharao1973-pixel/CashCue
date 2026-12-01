@@ -1,26 +1,35 @@
 package com.cashcue.app.ui
 
+import android.os.Build
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -194,6 +203,46 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
 
     val needsPinSetup = loggedInState && !pinEnabledState
     val showVaultGate = loggedInState && currentRoute != "splash" && currentRoute != "auth" && (needsPinSetup || !unlocked)
+
+    // Unified Auto-Tracking Setup Modal state (shown once after unlock if setup is incomplete)
+    var setupDismissed by remember { mutableStateOf(sessionManager.setupPromptDismissed) }
+    var setupNotifEnabled by remember {
+        mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(activity.applicationContext))
+    }
+    var setupBatteryUnrestricted by remember {
+        mutableStateOf(BankNotificationListenerService.isIgnoringBatteryOptimizations(activity.applicationContext))
+    }
+    var setupTriedNotif by remember { mutableStateOf(false) }
+    var autoTriggerBatteryAfterNotif by remember { mutableStateOf(false) }
+
+    DisposableEffect(activity, loggedInState, showVaultGate, currentRoute) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && loggedInState && !showVaultGate) {
+                val nowNotif = BankNotificationListenerService.ensureListenerBound(activity.applicationContext)
+                val nowBattery = BankNotificationListenerService.isIgnoringBatteryOptimizations(activity.applicationContext)
+                val justGrantedNotif = !setupNotifEnabled && nowNotif
+                setupNotifEnabled = nowNotif
+                setupBatteryUnrestricted = nowBattery
+
+                if (justGrantedNotif && !nowBattery && autoTriggerBatteryAfterNotif) {
+                    autoTriggerBatteryAfterNotif = false
+                    BankNotificationListenerService.openBatteryOptimizationSettings(activity)
+                } else if (nowNotif && nowBattery && (setupTriedNotif || autoTriggerBatteryAfterNotif)) {
+                    setupTriedNotif = false
+                    autoTriggerBatteryAfterNotif = false
+                    showToast("Auto-Sync is now live!", ToastType.SUCCESS)
+                }
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+
+    val showAutoSetupModal = loggedInState &&
+        !showVaultGate &&
+        currentRoute == "dashboard" &&
+        !setupDismissed &&
+        (!setupNotifEnabled || !setupBatteryUnrestricted)
 
     CashCueTheme(darkTheme = darkTheme) {
         Surface(
@@ -402,7 +451,209 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                 )
+
+                if (showAutoSetupModal) {
+                    AutoTrackingSetupDialog(
+                        notifEnabled = setupNotifEnabled,
+                        batteryUnrestricted = setupBatteryUnrestricted,
+                        showRestrictedHint = setupTriedNotif && !setupNotifEnabled && Build.VERSION.SDK_INT >= 33,
+                        onAllowClick = {
+                            if (!setupNotifEnabled) {
+                                setupTriedNotif = true
+                                autoTriggerBatteryAfterNotif = true
+                                BankNotificationListenerService.openNotificationAccessSettings(activity)
+                            } else if (!setupBatteryUnrestricted) {
+                                BankNotificationListenerService.openBatteryOptimizationSettings(activity)
+                            }
+                        },
+                        onOpenAppInfo = {
+                            BankNotificationListenerService.openAppInfoSettings(activity)
+                        },
+                        onDontAllow = {
+                            setupDismissed = true
+                            sessionManager.setupPromptDismissed = true
+                        }
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun AutoTrackingSetupDialog(
+    notifEnabled: Boolean,
+    batteryUnrestricted: Boolean,
+    showRestrictedHint: Boolean,
+    onAllowClick: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onDontAllow: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDontAllow,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(HeroObsidianGradient),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.NotificationsActive,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Allow Automatic Payment Tracking?",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "CashCue reads only bank & UPI alerts on-device to record payments automatically. Personal chats & OTPs are ignored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SetupStepRow(
+                        title = "1. Notification Access",
+                        subtitle = if (notifEnabled) "Granted & active" else "Read bank & UPI payment alerts",
+                        completed = notifEnabled,
+                        icon = Icons.Filled.NotificationsActive
+                    )
+                    SetupStepRow(
+                        title = "2. Background Sync",
+                        subtitle = if (batteryUnrestricted) "Unrestricted background sync" else "Keep tracking active when screen is off",
+                        completed = batteryUnrestricted,
+                        icon = Icons.Filled.BatteryChargingFull
+                    )
+                }
+
+                if (showRestrictedHint) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Toggle blocked on Android 13+? Tap below → ⋮ menu → Allow restricted settings, then retry.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OutlinedButton(
+                                onClick = onOpenAppInfo,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open App Info (Restricted Settings)", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDontAllow,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text("Don't Allow", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = onAllowClick,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.35f).height(48.dp)
+                    ) {
+                        Text(
+                            text = if (!notifEnabled) "Allow" else "Allow Sync",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupStepRow(
+    title: String,
+    subtitle: String,
+    completed: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(
+                    if (completed) EmeraldPrimary.copy(alpha = 0.18f)
+                    else MaterialTheme.colorScheme.surface
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (completed) Icons.Filled.CheckCircle else icon,
+                contentDescription = null,
+                tint = if (completed) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (completed) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

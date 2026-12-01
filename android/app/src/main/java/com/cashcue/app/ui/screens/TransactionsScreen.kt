@@ -2,18 +2,22 @@ package com.cashcue.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,6 +50,8 @@ import com.cashcue.app.ui.formatInr
 import com.cashcue.app.ui.saveAndShareExportFile
 import com.cashcue.app.ui.theme.CreditGreenBright
 import com.cashcue.app.ui.theme.DebitRedBright
+import com.cashcue.app.ui.theme.EmeraldPrimary
+import com.cashcue.app.ui.theme.HeroObsidianGradient
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,50 +137,141 @@ fun TransactionsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Ledger", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${transactions.size} entries",
+                        "Ledger",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "${transactions.size} recorded ${if (transactions.size == 1) "entry" else "entries"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                OutlinedButton(
-                    onClick = { showExportSheet = true },
-                    shape = RoundedCornerShape(13.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export", fontWeight = FontWeight.Bold)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { load() }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showExportSheet = true },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
 
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            // Obsidian Hero Ledger Summary Card
+            val net = totals.credit - totals.debit
+            val flowTotal = (totals.credit + totals.debit).coerceAtLeast(1.0)
+            val inflowRatio = (totals.credit / flowTotal).toFloat().coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(HeroObsidianGradient)
+                    .border(1.dp, EmeraldPrimary.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                    .padding(16.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("Inflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("+${formatInr(totals.credit)}", color = CreditGreenBright, fontWeight = FontWeight.ExtraBold)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "FILTERED NET FLOW",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF6EE7B7),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = formatInr(net),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = (if (net >= 0) EmeraldPrimary else Color(0xFFFB7185)).copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = if (net >= 0) "SURPLUS" else "DEFICIT",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (net >= 0) Color(0xFF6EE7B7) else Color(0xFFFDA4AF),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val net = totals.credit - totals.debit
-                        Text("Net", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            formatInr(net),
-                            color = if (net >= 0) CreditGreenBright else DebitRedBright,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Column {
+                                Text("Inflow", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                                Text("+${formatInr(totals.credit)}", color = Color(0xFF6EE7B7), fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Column {
+                                Text("Outflow", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+                                Text("-${formatInr(totals.debit)}", color = Color(0xFFFDA4AF), fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Outflow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("-${formatInr(totals.debit)}", color = DebitRedBright, fontWeight = FontWeight.ExtraBold)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFFFB7185))
+                    ) {
+                        if (inflowRatio > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(inflowRatio)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(EmeraldPrimary)
+                            )
+                        }
                     }
                 }
             }
@@ -182,7 +279,7 @@ fun TransactionsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(15.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -195,7 +292,7 @@ fun TransactionsScreen(
                             .clip(RoundedCornerShape(11.dp))
                             .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
                             .clickable { selectedType = key }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -223,10 +320,20 @@ fun TransactionsScreen(
                 placeholder = { Text("Search merchant, bank, UPI ref...") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
-                    TextButton(onClick = { load() }) { Text("Go", fontWeight = FontWeight.Bold) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (search.isNotBlank()) {
+                            IconButton(onClick = {
+                                search = ""
+                                load()
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        TextButton(onClick = { load() }) { Text("Go", fontWeight = FontWeight.Bold) }
+                    }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(15.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
             )
 
@@ -244,14 +351,28 @@ fun TransactionsScreen(
                     contentPadding = PaddingValues(bottom = 120.dp)
                 ) {
                     grouped.forEach { (dateLabel, dayItems) ->
+                        val dayNet = dayItems.sumOf { if (it.type == "credit") it.amount else -it.amount }
                         item(key = "hdr_$dateLabel") {
-                            Text(
-                                text = dateLabel.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${dateLabel.uppercase()} • ${dayItems.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${if (dayNet >= 0) "+" else "-"}${formatInr(kotlin.math.abs(dayNet))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (dayNet >= 0) CreditGreenBright else DebitRedBright
+                                )
+                            }
                         }
                         items(dayItems, key = { it.id }) { tx ->
                             TransactionFeedRow(
