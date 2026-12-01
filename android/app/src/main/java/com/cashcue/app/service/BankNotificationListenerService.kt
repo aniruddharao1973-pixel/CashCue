@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -22,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import java.time.Instant
 
 class BankNotificationListenerService : NotificationListenerService() {
@@ -33,6 +36,14 @@ class BankNotificationListenerService : NotificationListenerService() {
         Log.i(TAG, "CashCue notification listener connected")
         serviceScope.launch {
             flushPending(applicationContext)
+            // Catch up any active payment notifications still in the shade
+            try {
+                activeNotifications?.forEach { sbn ->
+                    processNotification(sbn)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Active notification catch-up skipped: ${e.message}")
+            }
         }
     }
 
@@ -40,9 +51,16 @@ class BankNotificationListenerService : NotificationListenerService() {
         super.onListenerDisconnected()
         SessionManager(applicationContext).listenerConnected = false
         Log.w(TAG, "CashCue notification listener disconnected")
+        if (isNotificationServiceEnabled(applicationContext)) {
+            requestServiceRebind(applicationContext)
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        processNotification(sbn)
+    }
+
+    private fun processNotification(sbn: StatusBarNotification?) {
         if (sbn == null) return
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
@@ -50,13 +68,22 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (pkg == packageName) return
 
         val extras = sbn.notification?.extras ?: return
-        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        val bigTitle = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString().orEmpty().trim()
+        val rawTitle = bigTitle.ifBlank {
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        }
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty().trim()
         val normalText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty().trim()
         val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.joinToString(" ")?.trim().orEmpty()
 
-        val body = bigText.ifBlank { normalText }.ifBlank { textLines }
+        val primaryBody = bigText.ifBlank { normalText }.ifBlank { textLines }
+        val body = if (subText.isNotBlank() && !primaryBody.contains(subText, ignoreCase = true) && !rawTitle.contains(subText, ignoreCase = true)) {
+            listOf(primaryBody, subText).filter { it.isNotBlank() }.joinToString(" ")
+        } else {
+            primaryBody
+        }
         if (rawTitle.isBlank() && body.isBlank()) return
 
         val appLabel = resolveAppLabel(pkg)
@@ -67,15 +94,19 @@ class BankNotificationListenerService : NotificationListenerService() {
             else -> "$appLabel - $rawTitle"
         }
 
+        val session = SessionManager(applicationContext)
+        session.listenerConnected = true
+
         // Pre-filter on device so non-transaction alerts (OTP, promos, failed, etc.) are ignored immediately
         val parsed = BankNotificationParser.parse(enrichedTitle, body, pkg)
         if (!parsed.isValidTransaction) {
             Log.d(TAG, "Ignored notification ($pkg): ${parsed.reason}")
+            if (isKnownFinancialPackage(pkg, enrichedTitle)) {
+                session.lastNotificationLog = "Ignored (${appLabel.ifBlank { pkg }}): ${parsed.reason}"
+            }
             return
         }
 
-        val session = SessionManager(applicationContext)
-        session.listenerConnected = true
         if (!session.isLoggedIn()) {
             session.lastNotificationLog = "Detected ${parsed.type} ₹${parsed.amount}, but user is not logged in"
             Log.d(TAG, "User not logged in; skipping notification upload")
@@ -96,6 +127,23 @@ class BankNotificationListenerService : NotificationListenerService() {
                 flushPending(applicationContext)
             }
         }
+    }
+
+    private fun isKnownFinancialPackage(pkg: String, title: String): Boolean {
+        val lower = "$pkg $title".lowercase()
+        return lower.contains("paisa") ||
+            lower.contains("phonepe") ||
+            lower.contains("paytm") ||
+            lower.contains("upi") ||
+            lower.contains("bank") ||
+            lower.contains("kbank") ||
+            lower.contains("hdfc") ||
+            lower.contains("icici") ||
+            lower.contains("sbi") ||
+            lower.contains("axis") ||
+            lower.contains("cred") ||
+            lower.contains("messaging") ||
+            lower.contains("mms")
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -142,6 +190,15 @@ class BankNotificationListenerService : NotificationListenerService() {
                         )
                     }
                     return true
+                } catch (e: HttpException) {
+                    if (e.code() == 401) {
+                        session.enqueuePendingNotification(req)
+                        session.lastNotificationLog = "Session expired (401) — open CashCue and sign in again to sync $label"
+                        Log.w(TAG, "Auth expired (401) for $label")
+                        return false
+                    }
+                    lastError = "HTTP ${e.code()}"
+                    Log.w(TAG, "Attempt failed for $label: $lastError")
                 } catch (e: Exception) {
                     lastError = e.message ?: "network error"
                     Log.w(TAG, "Attempt failed for $label: $lastError")
@@ -206,6 +263,41 @@ class BankNotificationListenerService : NotificationListenerService() {
         fun openNotificationAccessSettings(context: Context) {
             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+
+        fun ensureListenerBound(context: Context): Boolean {
+            val enabled = isNotificationServiceEnabled(context)
+            if (enabled) {
+                requestServiceRebind(context)
+            } else {
+                SessionManager(context.applicationContext).listenerConnected = false
+            }
+            return enabled
+        }
+
+        fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+            return try {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            } catch (_: Exception) {
+                true
+            }
+        }
+
+        fun openBatteryOptimizationSettings(context: Context) {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             context.startActivity(intent)
         }

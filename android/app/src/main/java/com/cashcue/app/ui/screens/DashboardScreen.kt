@@ -81,16 +81,22 @@ fun DashboardScreen(
     var notifEnabled by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
     }
+    var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
+    var pendingCount by remember { mutableStateOf(sessionManager.getPendingNotifications().size) }
     var userName by remember { mutableStateOf("CashCue") }
     var userPhoto by remember { mutableStateOf(sessionManager.profilePhoto) }
 
     fun load(silent: Boolean = false) {
-        notifEnabled = BankNotificationListenerService.isNotificationServiceEnabled(context)
+        notifEnabled = BankNotificationListenerService.ensureListenerBound(context)
+        listenerBound = sessionManager.listenerConnected
+        pendingCount = sessionManager.getPendingNotifications().size
         scope.launch {
             if (!silent && summary == null) loading = true
             error = null
             try {
                 BankNotificationListenerService.flushPending(context)
+                listenerBound = sessionManager.listenerConnected
+                pendingCount = sessionManager.getPendingNotifications().size
                 val api = ApiClient.getService(sessionManager)
                 summary = api.getDashboard()
                 try {
@@ -148,29 +154,36 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold
                 )
+                val syncHealthy = notifEnabled && listenerBound && pendingCount == 0
+                val syncLabel = when {
+                    !notifEnabled -> "Enable Notification Sync"
+                    pendingCount > 0 -> "$pendingCount Queued • Tap to Sync"
+                    !listenerBound -> "Reconnecting Listener..."
+                    else -> "Auto-Sync Live"
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(
-                            if (notifEnabled) CreditGreenBright.copy(alpha = 0.14f)
+                            if (syncHealthy) CreditGreenBright.copy(alpha = 0.14f)
                             else WarningAmber.copy(alpha = 0.15f)
                         )
                         .clickable { onOpenSettings() }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Icon(
-                        imageVector = if (notifEnabled) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                        imageVector = if (syncHealthy) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
                         contentDescription = null,
-                        tint = if (notifEnabled) CreditGreenBright else WarningAmber,
+                        tint = if (syncHealthy) CreditGreenBright else WarningAmber,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = if (notifEnabled) "Auto-Sync Live" else "Enable Notification Sync",
+                        text = syncLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (notifEnabled) CreditGreenBright else WarningAmber
+                        color = if (syncHealthy) CreditGreenBright else WarningAmber
                     )
                 }
             }

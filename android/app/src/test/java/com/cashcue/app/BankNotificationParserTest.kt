@@ -83,4 +83,41 @@ class BankNotificationParserTest {
         assertEquals(2000.0, gpay.amount ?: 0.0, 0.01)
         assertEquals("G SAVITHA KUMARI", gpay.counterparty)
     }
+
+    @Test
+    fun parsesPaymentOfAndTransferredAndPromoFooterTransactions() {
+        val phonepe = BankNotificationParser.parse(
+            title = "PhonePe",
+            body = "Payment of ₹500 to SWIGGY successful",
+            packageName = "com.phonepe.app"
+        )
+        assertTrue(phonepe.isValidTransaction)
+        assertEquals("debit", phonepe.type)
+        assertEquals(500.0, phonepe.amount ?: 0.0, 0.01)
+
+        val transfer = BankNotificationParser.parse(
+            title = "Paytm",
+            body = "₹1,200 transferred to Rahul Sharma via UPI",
+            packageName = "net.one97.paytm"
+        )
+        assertTrue(transfer.isValidTransaction)
+        assertEquals("debit", transfer.type)
+        assertEquals(1200.0, transfer.amount ?: 0.0, 0.01)
+
+        val withScratchCard = BankNotificationParser.parse(
+            title = "Google Pay",
+            body = "Paid ₹250 to Swiggy. You won a scratch card!",
+            packageName = "com.google.android.apps.nbu.paisa.user"
+        )
+        assertTrue(withScratchCard.isValidTransaction)
+        assertEquals("debit", withScratchCard.type)
+        assertEquals(250.0, withScratchCard.amount ?: 0.0, 0.01)
+
+        val purePromo = BankNotificationParser.parse(
+            title = "Google Pay",
+            body = "Congratulations! You won a scratch card worth Rs.50",
+            packageName = "com.google.android.apps.nbu.paisa.user"
+        )
+        assertFalse(purePromo.isValidTransaction)
+    }
 }

@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
 import com.cashcue.app.data.local.SessionManager
+import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.CashCueApp
 
 class MainActivity : FragmentActivity() {
@@ -14,6 +15,7 @@ class MainActivity : FragmentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        BankNotificationListenerService.ensureListenerBound(applicationContext)
         val sessionManager = SessionManager(applicationContext)
         setContent {
             CashCueApp(activity = this, sessionManager = sessionManager)

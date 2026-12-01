@@ -39,8 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.AuthEventDto
 import com.cashcue.app.data.model.PinUpdateRequest
@@ -73,6 +76,7 @@ fun SettingsScreen(
     onShowToast: (String, ToastType) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var fullName by remember { mutableStateOf("") }
@@ -87,6 +91,32 @@ fun SettingsScreen(
     }
     var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
     var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
+    var pendingCount by remember { mutableStateOf(sessionManager.getPendingNotifications().size) }
+    var batteryUnrestricted by remember {
+        mutableStateOf(BankNotificationListenerService.isIgnoringBatteryOptimizations(context))
+    }
+
+    fun refreshListenerDiagnostics(requestRebind: Boolean = true) {
+        notifPermissionGranted = if (requestRebind) {
+            BankNotificationListenerService.ensureListenerBound(context)
+        } else {
+            BankNotificationListenerService.isNotificationServiceEnabled(context)
+        }
+        listenerBound = sessionManager.listenerConnected
+        lastNotifLog = sessionManager.lastNotificationLog
+        pendingCount = sessionManager.getPendingNotifications().size
+        batteryUnrestricted = BankNotificationListenerService.isIgnoringBatteryOptimizations(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshListenerDiagnostics(requestRebind = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showPinSheet by remember { mutableStateOf(false) }
     var securityActivity by remember { mutableStateOf(SecurityActivityResponse()) }
     var activityTab by remember { mutableStateOf(0) } // 0 = Login Activity, 1 = Failed Attempts
@@ -202,10 +232,10 @@ fun SettingsScreen(
                     }
                     StatusPill(
                         text = if (notifPermissionGranted) {
-                            if (listenerBound) "BOUND LIVE" else "READY"
+                            if (listenerBound) "BOUND LIVE" else "DISCONNECTED"
                         } else "SETUP NEEDED",
-                        containerColor = if (notifPermissionGranted) EmeraldPrimary.copy(alpha = 0.22f) else WarningAmber.copy(alpha = 0.22f),
-                        contentColor = if (notifPermissionGranted) Color(0xFF6EE7B7) else Color(0xFFFCD34D)
+                        containerColor = if (notifPermissionGranted && listenerBound) EmeraldPrimary.copy(alpha = 0.22f) else WarningAmber.copy(alpha = 0.22f),
+                        contentColor = if (notifPermissionGranted && listenerBound) Color(0xFF6EE7B7) else Color(0xFFFCD34D)
                     )
                 }
 
@@ -240,17 +270,19 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            notifPermissionGranted = BankNotificationListenerService.isNotificationServiceEnabled(context)
-                            if (notifPermissionGranted) {
-                                BankNotificationListenerService.requestServiceRebind(context)
-                            }
-                            listenerBound = sessionManager.listenerConnected
-                            lastNotifLog = sessionManager.lastNotificationLog
-                            onShowToast(
-                                if (notifPermissionGranted) "Notification listener active" else "Permission still disabled",
-                                if (notifPermissionGranted) ToastType.SUCCESS else ToastType.INFO
-                            )
+                            refreshListenerDiagnostics(requestRebind = true)
                             scope.launch {
+                                BankNotificationListenerService.flushPending(context)
+                                refreshListenerDiagnostics(requestRebind = false)
+                                onShowToast(
+                                    when {
+                                        !notifPermissionGranted -> "Permission still disabled"
+                                        pendingCount > 0 -> "$pendingCount queued payment(s) waiting for connection"
+                                        listenerBound -> "Notification listener active"
+                                        else -> "Rebind requested — toggle Notification Access off & on if still disconnected"
+                                    },
+                                    if (notifPermissionGranted && listenerBound && pendingCount == 0) ToastType.SUCCESS else ToastType.INFO
+                                )
                                 try {
                                     ApiClient.getService(sessionManager).updatePreferences(
                                         PreferencesUpdateRequest(notificationAccessEnabled = notifPermissionGranted)
@@ -262,7 +294,17 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         modifier = Modifier.weight(1f).height(46.dp)
-                    ) { Text("Refresh Status", fontWeight = FontWeight.SemiBold) }
+                    ) { Text(if (pendingCount > 0) "Sync ($pendingCount)" else "Refresh Status", fontWeight = FontWeight.SemiBold) }
+                }
+
+                if (!batteryUnrestricted) {
+                    OutlinedButton(
+                        onClick = { BankNotificationListenerService.openBatteryOptimizationSettings(context) },
+                        shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCD34D)),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) { Text("Disable Battery Optimization (Recommended)") }
                 }
 
                 OutlinedButton(

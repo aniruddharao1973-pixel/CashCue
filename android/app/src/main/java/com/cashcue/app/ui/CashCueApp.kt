@@ -36,6 +36,7 @@ import com.cashcue.app.data.local.SessionManager
 import com.cashcue.app.data.model.PinUpdateRequest
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
+import com.cashcue.app.service.BankNotificationListenerService
 import com.cashcue.app.ui.components.CashCueFloatingNavBar
 import com.cashcue.app.ui.components.CashCueToastBanner
 import com.cashcue.app.ui.components.PinKeypad
@@ -47,6 +48,7 @@ import com.cashcue.app.ui.theme.EmeraldPrimary
 import com.cashcue.app.ui.theme.HeroObsidianGradient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 @Composable
 fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
@@ -93,6 +95,19 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                 autoLockSeconds = me.autoLockSeconds
                 if (!me.pinEnabled) {
                     unlocked = false
+                }
+                BankNotificationListenerService.ensureListenerBound(activity.applicationContext)
+                BankNotificationListenerService.flushPending(activity.applicationContext)
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    sessionManager.clearAuth()
+                    loggedInState = false
+                    pinEnabledState = false
+                    unlocked = true
+                    showToast("Session expired — please sign in again to sync payments", ToastType.ERROR)
+                    navController.navigate("auth") {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             } catch (_: Exception) {
                 // Keep cached local security prefs offline

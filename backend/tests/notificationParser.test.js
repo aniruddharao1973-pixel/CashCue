@@ -187,3 +187,44 @@ test('parses GPay "paid you" notification as credit instead of debit', () => {
   assert.equal(res.data.paymentApp, 'Google Pay');
   assert.equal(res.data.counterparty, 'G SAVITHA KUMARI');
 });
+
+test('parses PhonePe/Paytm "Payment of" and "transferred to" debits', () => {
+  const phonepe = parseBankNotification({
+    title: 'PhonePe',
+    body: 'Payment of ₹500 to SWIGGY successful',
+    packageName: 'com.phonepe.app',
+  });
+  assert.equal(phonepe.isValidTransaction, true);
+  assert.equal(phonepe.data.type, 'debit');
+  assert.equal(phonepe.data.amount, 500);
+  assert.equal(phonepe.data.paymentApp, 'PhonePe');
+
+  const transfer = parseBankNotification({
+    title: 'Paytm',
+    body: '₹1,200 transferred to Rahul Sharma via UPI',
+    packageName: 'net.one97.paytm',
+  });
+  assert.equal(transfer.isValidTransaction, true);
+  assert.equal(transfer.data.type, 'debit');
+  assert.equal(transfer.data.amount, 1200);
+  assert.equal(transfer.data.paymentApp, 'Paytm');
+});
+
+test('parses real completed payment even with scratch card / reward points footer', () => {
+  const gpay = parseBankNotification({
+    title: 'Google Pay',
+    body: 'Paid ₹250 to Swiggy. You won a scratch card!',
+    packageName: 'com.google.android.apps.nbu.paisa.user',
+  });
+  assert.equal(gpay.isValidTransaction, true);
+  assert.equal(gpay.data.type, 'debit');
+  assert.equal(gpay.data.amount, 250);
+
+  const purePromo = parseBankNotification({
+    title: 'Google Pay',
+    body: 'Congratulations! You won a scratch card worth Rs.50',
+    packageName: 'com.google.android.apps.nbu.paisa.user',
+  });
+  assert.equal(purePromo.isValidTransaction, false);
+  assert.match(purePromo.reason, /Promotional/i);
+});

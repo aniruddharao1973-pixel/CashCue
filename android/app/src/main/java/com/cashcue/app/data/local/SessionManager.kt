@@ -82,18 +82,29 @@ class SessionManager(context: Context) {
         }
 
     var baseUrl: String
-        get() = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
-        set(value) {
-            var trimmed = value.trim()
-            val isLocalCleartext = trimmed.startsWith("http://localhost") || trimmed.startsWith("http://10.0.2.2")
-            if (trimmed.startsWith("http://") && !isLocalCleartext) {
-                trimmed = "https://${trimmed.removePrefix("http://")}"
-            } else if (!trimmed.startsWith("https://") && !isLocalCleartext) {
-                trimmed = "https://$trimmed"
+        get() {
+            val stored = prefs.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+            val normalized = normalizeBaseUrl(stored)
+            if (normalized != stored) {
+                prefs.edit().putString("base_url", normalized).apply()
             }
-            val normalized = if (trimmed.endsWith("/")) trimmed else "$trimmed/"
-            prefs.edit().putString("base_url", normalized).apply()
+            return normalized
         }
+        set(value) {
+            prefs.edit().putString("base_url", normalizeBaseUrl(value)).apply()
+        }
+
+    private fun normalizeBaseUrl(value: String): String {
+        var trimmed = value.trim()
+        if (trimmed.isBlank()) return DEFAULT_BASE_URL
+        val isLocalCleartext = trimmed.startsWith("http://localhost") || trimmed.startsWith("http://10.0.2.2")
+        if (trimmed.startsWith("http://") && !isLocalCleartext) {
+            trimmed = "https://${trimmed.removePrefix("http://")}"
+        } else if (!trimmed.startsWith("https://") && !isLocalCleartext) {
+            trimmed = "https://$trimmed"
+        }
+        return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    }
 
     var darkTheme: Boolean
         get() = prefs.getBoolean("dark_theme", false)

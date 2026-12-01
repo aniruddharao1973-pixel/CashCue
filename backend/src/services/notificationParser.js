@@ -1,12 +1,14 @@
 const crypto = require('crypto');
 
-const IGNORE_PATTERNS = [
+const HARD_IGNORE_PATTERNS = [
   { reason: 'OTP or verification notification', regex: /\b(otp|one[\s-]?time\s*password|verification\s*code|auth\s*code|cvv|mpin|tpin|secret\s*code)\b/i },
-  { reason: 'Promotional or marketing notification', regex: /\b(offer|win\s+up\s+to|cashback\s+up\s+to|apply\s+now|pre[\s-]?approved|exclusive\s+deal|flat\s+\d+%\s*off|discount|reward\s+points|congratulations|scratch\s+card|refer\s+and\s+earn|loan\s+offer|credit\s+limit\s+increase)\b/i },
+  { reason: 'Promotional or marketing notification', regex: /\b(win\s+up\s+to|cashback\s+up\s+to|apply\s+now|pre[\s-]?approved|exclusive\s+deal|flat\s+\d+%\s*off|refer\s+and\s+earn|loan\s+offer|credit\s+limit\s+increase)\b/i },
   { reason: 'Failed or declined transaction notification', regex: /\b(failed|declined|unsuccessful|could\s+not\s+be\s+processed|insufficient\s+balance|expired|cancelled|rejected|timed\s+out|unable\s+to\s+process)\b/i },
   { reason: 'UPI collect or payment request', regex: /\b(has\s+requested|requested\s+(?:rs\.?|inr|₹)|payment\s+request|collect\s+request|approve\s+request|mandate\s+(?:created|paused|revoked)|autopay\s+(?:registered|paused))\b/i },
   { reason: 'Bill reminder or scheduled alert', regex: /\b(due\s+on|bill\s+(?:is\s+)?generated|payment\s+reminder|upcoming\s+emi|auto[\s-]?debit\s+scheduled|will\s+be\s+debited|statement\s+is\s+ready)\b/i },
 ];
+
+const SOFT_PROMO_REGEX = /\b(offer|discount|reward\s+points|congratulations|scratch\s+card)\b/i;
 
 const BANK_PATTERNS = [
   { name: 'HDFC Bank', regex: /\b(hdfc(?:\s*bank)?)\b/i },
@@ -47,7 +49,7 @@ const MONTHS = {
 };
 
 function detectTransactionType(text) {
-  const debitRegex = /\b(debited|spent|paid|withdrawn|sent|deducted|purchase\s+of|charged|dr\.?)\b/i;
+  const debitRegex = /\b(debited|spent|paid|withdrawn|sent|deducted|purchase\s+of|charged|payment\s+(?:of|to|made|successful|completed)|transferred\s+(?:to|from)|dr\.?)\b/i;
   const creditRegex = /\b(credited|received|deposited|refunded|cr\.?)\b/i;
 
   // Handle incoming peer-to-peer payment app alerts like "G SAVITHA KUMARI paid you ₹2,000.00"
@@ -256,7 +258,7 @@ function parseBankNotification({ title = '', body = '', packageName = '', receiv
     return { isValidTransaction: false, reason: 'Empty notification', data: null };
   }
 
-  for (const rule of IGNORE_PATTERNS) {
+  for (const rule of HARD_IGNORE_PATTERNS) {
     if (rule.regex.test(fullText)) {
       return { isValidTransaction: false, reason: rule.reason, data: null };
     }
@@ -264,6 +266,13 @@ function parseBankNotification({ title = '', body = '', packageName = '', receiv
 
   const type = detectTransactionType(fullText);
   if (!type) {
+    if (SOFT_PROMO_REGEX.test(fullText)) {
+      return {
+        isValidTransaction: false,
+        reason: 'Promotional or marketing notification',
+        data: null,
+      };
+    }
     return {
       isValidTransaction: false,
       reason: 'Not a debit or credit transaction alert',

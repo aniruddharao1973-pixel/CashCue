@@ -23,12 +23,17 @@ data class NotificationParseResult(
 }
 
 object BankNotificationParser {
-    private val ignoreRules = listOf(
+    private val hardIgnoreRules = listOf(
         "OTP or verification notification" to Regex("\\b(otp|one[\\s-]?time\\s*password|verification\\s*code|auth\\s*code|cvv|mpin|tpin|secret\\s*code)\\b", RegexOption.IGNORE_CASE),
-        "Promotional or marketing notification" to Regex("\\b(offer|win\\s+up\\s+to|cashback\\s+up\\s+to|apply\\s+now|pre[\\s-]?approved|exclusive\\s+deal|flat\\s+\\d+%\\s*off|discount|reward\\s+points|congratulations|scratch\\s+card|refer\\s+and\\s+earn|loan\\s+offer)\\b", RegexOption.IGNORE_CASE),
-        "Failed or declined transaction notification" to Regex("\\b(failed|declined|unsuccessful|could\\s+not\\s+be\\s+processed|insufficient\\s+balance|expired|cancelled|rejected|timed\\s+out)\\b", RegexOption.IGNORE_CASE),
-        "UPI collect or payment request" to Regex("\\b(has\\s+requested|requested\\s+(?:rs\\.?|inr|₹)|payment\\s+request|collect\\s+request|approve\\s+request|mandate\\s+(?:created|paused|revoked))\\b", RegexOption.IGNORE_CASE),
+        "Promotional or marketing notification" to Regex("\\b(win\\s+up\\s+to|cashback\\s+up\\s+to|apply\\s+now|pre[\\s-]?approved|exclusive\\s+deal|flat\\s+\\d+%\\s*off|refer\\s+and\\s+earn|loan\\s+offer|credit\\s+limit\\s+increase)\\b", RegexOption.IGNORE_CASE),
+        "Failed or declined transaction notification" to Regex("\\b(failed|declined|unsuccessful|could\\s+not\\s+be\\s+processed|insufficient\\s+balance|expired|cancelled|rejected|timed\\s+out|unable\\s+to\\s+process)\\b", RegexOption.IGNORE_CASE),
+        "UPI collect or payment request" to Regex("\\b(has\\s+requested|requested\\s+(?:rs\\.?|inr|₹)|payment\\s+request|collect\\s+request|approve\\s+request|mandate\\s+(?:created|paused|revoked)|autopay\\s+(?:registered|paused))\\b", RegexOption.IGNORE_CASE),
         "Bill reminder or scheduled alert" to Regex("\\b(due\\s+on|bill\\s+(?:is\\s+)?generated|payment\\s+reminder|upcoming\\s+emi|auto[\\s-]?debit\\s+scheduled|will\\s+be\\s+debited|statement\\s+is\\s+ready)\\b", RegexOption.IGNORE_CASE)
+    )
+
+    private val softPromoRegex = Regex(
+        "\\b(offer|discount|reward\\s+points|congratulations|scratch\\s+card)\\b",
+        RegexOption.IGNORE_CASE
     )
 
     private val bankPatterns = listOf(
@@ -45,13 +50,20 @@ object BankNotificationParser {
         "IDFC First Bank" to Regex("\\b(idfc(?:\\s*first)?(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
         "Yes Bank" to Regex("\\b(yes\\s*bank)\\b", RegexOption.IGNORE_CASE),
         "Federal Bank" to Regex("\\b(federal\\s*bank)\\b", RegexOption.IGNORE_CASE),
-        "RBL Bank" to Regex("\\b(rbl(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE)
+        "Indian Bank" to Regex("\\b(indian\\s*bank)\\b", RegexOption.IGNORE_CASE),
+        "RBL Bank" to Regex("\\b(rbl(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
+        "HSBC Bank" to Regex("\\b(hsbc(?:\\s*bank)?)\\b", RegexOption.IGNORE_CASE),
+        "Standard Chartered Bank" to Regex("\\b(standard\\s*chartered|scb)\\b", RegexOption.IGNORE_CASE),
+        "Paytm Payments Bank" to Regex("\\b(paytm\\s*payments?\\s*bank)\\b", RegexOption.IGNORE_CASE),
+        "Airtel Payments Bank" to Regex("\\b(airtel\\s*payments?\\s*bank)\\b", RegexOption.IGNORE_CASE),
+        "Jio Payments Bank" to Regex("\\b(jio\\s*payments?\\s*bank)\\b", RegexOption.IGNORE_CASE),
+        "Bank of India" to Regex("\\b(bank\\s*of\\s*india|boi)\\b", RegexOption.IGNORE_CASE)
     )
 
     private val primaryDebitRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:debited|deducted|charged|spent)\\b", RegexOption.IGNORE_CASE)
     private val primaryCreditRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:credited|deposited|refunded)\\b", RegexOption.IGNORE_CASE)
     private val incomingYouCreditRegex = Regex("\\b(?:has\\s+)?(?:paid|sent|transferred)\\s+you\\b|\\byou\\s+(?:received|got)\\b", RegexOption.IGNORE_CASE)
-    private val debitRegex = Regex("\\b(debited|spent|paid|withdrawn|sent|deducted|purchase\\s+of|charged|dr\\.?)\\b", RegexOption.IGNORE_CASE)
+    private val debitRegex = Regex("\\b(debited|spent|paid|withdrawn|sent|deducted|purchase\\s+of|charged|payment\\s+(?:of|to|made|successful|completed)|transferred\\s+(?:to|from)|dr\\.?)\\b", RegexOption.IGNORE_CASE)
     private val creditRegex = Regex("\\b(credited|received|deposited|refunded|cr\\.?)\\b", RegexOption.IGNORE_CASE)
 
     private val amountPatterns = listOf(
@@ -75,14 +87,19 @@ object BankNotificationParser {
             return NotificationParseResult(false, "Empty notification")
         }
 
-        for ((reason, regex) in ignoreRules) {
+        for ((reason, regex) in hardIgnoreRules) {
             if (regex.containsMatchIn(fullText)) {
                 return NotificationParseResult(false, reason)
             }
         }
 
         val type = detectType(fullText)
-            ?: return NotificationParseResult(false, "Not a debit or credit transaction alert")
+        if (type == null) {
+            if (softPromoRegex.containsMatchIn(fullText)) {
+                return NotificationParseResult(false, "Promotional or marketing notification")
+            }
+            return NotificationParseResult(false, "Not a debit or credit transaction alert")
+        }
 
         val amount = extractAmount(fullText)
             ?: return NotificationParseResult(false, "Transaction amount not found")

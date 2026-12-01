@@ -1,6 +1,7 @@
 const { EventEmitter } = require('events');
 const { Client } = require('pg');
 const { query } = require('../config/db');
+const { getDbPoolConfig } = require('../config/env');
 
 const bus = new EventEmitter();
 bus.setMaxListeners(200);
@@ -45,17 +46,7 @@ async function initRealtimeListener() {
     return;
   }
 
-  const client = new Client(
-    process.env.DATABASE_URL
-      ? { connectionString: process.env.DATABASE_URL }
-      : {
-          host: process.env.PGHOST || 'localhost',
-          port: parseInt(process.env.PGPORT || '5432', 10),
-          user: process.env.PGUSER || 'postgres',
-          password: process.env.PGPASSWORD || 'Postgre',
-          database: process.env.PGDATABASE || 'payment_tracker',
-        }
-  );
+  const client = new Client(getDbPoolConfig());
 
   client.on('notification', (msg) => {
     if (msg.channel !== CHANNEL || !msg.payload) return;
