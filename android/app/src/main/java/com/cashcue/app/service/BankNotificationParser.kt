@@ -81,6 +81,33 @@ object BankNotificationParser {
         Regex("\\bUPI/(?:DR|CR)/([A-Za-z0-9]{8,24})\\b", RegexOption.IGNORE_CASE)
     )
 
+    fun parseBestCandidate(
+        title: String,
+        candidateBodies: List<String>,
+        packageName: String = ""
+    ): Pair<String, NotificationParseResult> {
+        val cleanedCandidates = candidateBodies
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        if (cleanedCandidates.isEmpty()) {
+            return "" to parse(title, "", packageName)
+        }
+
+        var firstResult: Pair<String, NotificationParseResult>? = null
+        for (body in cleanedCandidates) {
+            val res = parse(title, body, packageName)
+            if (res.isValidTransaction) {
+                return body to res
+            }
+            if (firstResult == null) {
+                firstResult = body to res
+            }
+        }
+        return firstResult ?: (cleanedCandidates.first() to parse(title, cleanedCandidates.first(), packageName))
+    }
+
     fun parse(title: String, body: String, packageName: String = ""): NotificationParseResult {
         val fullText = "$title $body".replace(Regex("\\s+"), " ").trim()
         if (fullText.isEmpty()) {

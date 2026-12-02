@@ -39,28 +39,41 @@ router.get('/stream', (req, res) => {
     res.flushHeaders();
   }
 
+  res.write('retry: 3000\n');
   res.write('event: connected\ndata: {"ok":true}\n\n');
 
-  const unsubscribe = subscribeUserEvents(decoded.userId, (evt) => {
+  let closed = false;
+  let keepAlive = null;
+  let unsubscribe = () => {};
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (keepAlive) clearInterval(keepAlive);
+    unsubscribe();
+  };
+
+  unsubscribe = subscribeUserEvents(decoded.userId, (evt) => {
+    if (closed) return;
     try {
       res.write(`event: cashcue\ndata: ${JSON.stringify(evt)}\n\n`);
     } catch {
-      // ignore closed socket writes
+      cleanup();
     }
   });
 
-  const keepAlive = setInterval(() => {
+  keepAlive = setInterval(() => {
+    if (closed) return;
     try {
       res.write(': ping\n\n');
     } catch {
-      // ignore
+      cleanup();
     }
   }, 20000);
+  if (typeof keepAlive.unref === 'function') keepAlive.unref();
 
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    unsubscribe();
-  });
+  req.on('close', cleanup);
+  res.on('error', cleanup);
 
   return undefined;
 });

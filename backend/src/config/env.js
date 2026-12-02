@@ -34,8 +34,15 @@ function getJwtSecret() {
 }
 
 function getDbPoolConfig() {
+  const baseReliability = {
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 15000,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+  };
+
   if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim()) {
-    return { connectionString: process.env.DATABASE_URL.trim() };
+    return { ...baseReliability, connectionString: process.env.DATABASE_URL.trim() };
   }
 
   const host = (process.env.PGHOST || 'localhost').trim();
@@ -50,7 +57,7 @@ function getDbPoolConfig() {
     );
   }
 
-  return { host, port, user, password, database };
+  return { ...baseReliability, host, port, user, password, database };
 }
 
 function getBcryptRounds() {

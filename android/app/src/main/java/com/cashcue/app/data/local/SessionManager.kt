@@ -15,7 +15,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class SessionManager(context: Context) {
-    private val prefs = context.getSharedPreferences("cashcue_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("cashcue_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     private fun getOrCreateAesKey(): SecretKey {
@@ -143,6 +144,18 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("setup_prompt_dismissed", false)
         set(value) = prefs.edit().putBoolean("setup_prompt_dismissed", value).apply()
 
+    var lastTokenRefreshMs: Long
+        get() = prefs.getLong("last_token_refresh_ms", 0L)
+        set(value) = prefs.edit().putLong("last_token_refresh_ms", value).apply()
+
+    var lastWatchdogRunMs: Long
+        get() = prefs.getLong("last_watchdog_run_ms", 0L)
+        set(value) = prefs.edit().putLong("last_watchdog_run_ms", value).apply()
+
+    var lastSyncSuccessMs: Long
+        get() = prefs.getLong("last_sync_success_ms", 0L)
+        set(value) = prefs.edit().putLong("last_sync_success_ms", value).apply()
+
     @Synchronized
     fun getPendingNotifications(): List<NotificationIngestRequest> {
         val raw = prefs.getString("pending_notifications", null) ?: return emptyList()
@@ -164,9 +177,22 @@ class SessionManager(context: Context) {
         }
         if (!exists) {
             current.add(req)
-            val trimmed = if (current.size > 50) current.takeLast(50) else current
+            val trimmed = if (current.size > MAX_PENDING_QUEUE) current.takeLast(MAX_PENDING_QUEUE) else current
             replacePendingNotifications(trimmed)
         }
+    }
+
+    @Synchronized
+    fun removePendingNotification(target: NotificationIngestRequest) {
+        val current = getPendingNotifications()
+        if (current.isEmpty()) return
+        val remaining = current.filterNot {
+            it.title == target.title &&
+                it.body == target.body &&
+                it.packageName == target.packageName &&
+                it.receivedAt == target.receivedAt
+        }
+        replacePendingNotifications(remaining)
     }
 
     @Synchronized
@@ -189,6 +215,7 @@ class SessionManager(context: Context) {
             .remove("biometric_enabled")
             .remove("profile_photo")
             .remove("setup_prompt_dismissed")
+            .remove("last_token_refresh_ms")
             .apply()
     }
 
@@ -197,5 +224,6 @@ class SessionManager(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "cashcue_aes_gcm_key_v1"
         private const val ENC_PREFIX = "enc_v1:"
+        private const val MAX_PENDING_QUEUE = 250
     }
 }

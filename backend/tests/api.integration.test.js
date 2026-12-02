@@ -54,6 +54,14 @@ test('Registers a user, seeds 10 default categories, and logs in', async () => {
   assert.equal(loginRes.status, 200);
   token = loginRes.body.token;
 
+  const refreshRes = await request(app)
+    .post('/api/auth/refresh')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(refreshRes.status, 200);
+  assert.ok(refreshRes.body.token);
+  assert.equal(refreshRes.body.user.email, testEmail);
+  token = refreshRes.body.token;
+
   const catRes = await request(app)
     .get('/api/categories')
     .set('Authorization', `Bearer ${token}`);

@@ -120,4 +120,23 @@ class BankNotificationParserTest {
         )
         assertFalse(purePromo.isValidTransaction)
     }
+
+    @Test
+    fun parseBestCandidateExtractsEveningPaymentDespiteEarlierOtpInThread() {
+        val (selectedBody, result) = BankNotificationParser.parseBestCandidate(
+            title = "Messages - VM-KOTAKB",
+            candidateBodies = listOf(
+                "Sent Rs.180.00 from Kotak Bank AC X6272 to ZOMATO on 02-12-26. UPI Ref 556677889900.",
+                "482910 is your OTP for Kotak Bank login.",
+                "482910 is your OTP for Kotak Bank login. Sent Rs.180.00 from Kotak Bank AC X6272 to ZOMATO"
+            ),
+            packageName = "com.google.android.apps.messaging"
+        )
+        assertTrue(result.isValidTransaction)
+        assertEquals("debit", result.type)
+        assertEquals(180.0, result.amount ?: 0.0, 0.01)
+        assertEquals("Kotak Mahindra Bank", result.bankName)
+        assertEquals("XXXX6272", result.accountNumberMasked)
+        assertTrue(selectedBody.contains("ZOMATO"))
+    }
 }

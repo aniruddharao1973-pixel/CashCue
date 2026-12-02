@@ -25,6 +25,9 @@ interface ApiService {
     @GET("auth/me")
     suspend fun me(): MeResponse
 
+    @POST("auth/refresh")
+    suspend fun refreshToken(): AuthResponse
+
     @GET("dashboard/summary")
     suspend fun getDashboard(): DashboardSummary
 

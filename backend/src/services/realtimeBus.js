@@ -9,6 +9,28 @@ bus.setMaxListeners(200);
 const CHANNEL = 'cashcue_events';
 let listenClient = null;
 let reconnectTimer = null;
+let heartbeatTimer = null;
+let reconnectAttempts = 0;
+
+function clearHeartbeat() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
+function scheduleReconnect() {
+  if (process.env.NODE_ENV === 'test' || reconnectTimer) {
+    return;
+  }
+  const delayMs = Math.min(30000, 3000 * Math.pow(2, Math.min(reconnectAttempts, 4)));
+  reconnectAttempts += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    initRealtimeListener().catch(() => {});
+  }, delayMs);
+  if (typeof reconnectTimer.unref === 'function') reconnectTimer.unref();
+}
 
 function emitLocal(event) {
   if (!event || !event.userId) return;
@@ -52,45 +74,63 @@ async function initRealtimeListener() {
     if (msg.channel !== CHANNEL || !msg.payload) return;
     try {
       const parsed = JSON.parse(msg.payload);
-      // Avoid double-emitting in the worker that originated it if already emitted locally?
-      // Clients de-dup by transaction id / syncVersion, and re-fetching idempotently is safe.
       emitLocal(parsed);
     } catch {
       // ignore malformed payload
     }
   });
 
-  client.on('error', () => {
-    listenClient = null;
-    if (!reconnectTimer) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        initRealtimeListener().catch(() => {});
-      }, 5000);
+  const handleDisconnect = () => {
+    clearHeartbeat();
+    if (listenClient === client) {
+      listenClient = null;
     }
-  });
+    scheduleReconnect();
+  };
 
-  client.on('end', () => {
-    listenClient = null;
-    if (!reconnectTimer) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        initRealtimeListener().catch(() => {});
-      }, 5000);
-    }
-  });
+  client.on('error', handleDisconnect);
+  client.on('end', handleDisconnect);
 
   try {
     await client.connect();
     await client.query(`LISTEN ${CHANNEL}`);
     listenClient = client;
+    reconnectAttempts = 0;
+
+    clearHeartbeat();
+    heartbeatTimer = setInterval(async () => {
+      if (listenClient !== client) {
+        clearHeartbeat();
+        return;
+      }
+      try {
+        await client.query('SELECT 1');
+      } catch {
+        clearHeartbeat();
+        if (listenClient === client) {
+          listenClient = null;
+        }
+        try {
+          await client.end();
+        } catch {
+          // ignore
+        }
+        scheduleReconnect();
+      }
+    }, 60000);
+    if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
   } catch (err) {
     console.warn('Realtime PG LISTEN skipped:', err.message);
+    clearHeartbeat();
+    if (listenClient === client) {
+      listenClient = null;
+    }
     try {
       await client.end();
     } catch {
       // ignore
     }
+    scheduleReconnect();
   }
 }
 

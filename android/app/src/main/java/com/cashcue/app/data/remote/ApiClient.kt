@@ -1,6 +1,7 @@
 package com.cashcue.app.data.remote
 
 import com.cashcue.app.data.local.SessionManager
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -22,13 +23,22 @@ object ApiClient {
         }
 
         synchronized(this) {
+            val recheck = cachedService
+            if (recheck != null && currentBaseUrl == targetUrl) {
+                return recheck
+            }
+
             val logger = HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BASIC
             }
 
             val client = OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
+                .writeTimeout(25, TimeUnit.SECONDS)
+                .callTimeout(50, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .connectionPool(ConnectionPool(5, 90, TimeUnit.SECONDS))
                 .addInterceptor { chain ->
                     val token = sessionManager.token
                     val requestBuilder = chain.request().newBuilder()

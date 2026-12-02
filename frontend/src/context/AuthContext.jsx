@@ -70,6 +70,26 @@ export function AuthProvider({ children }) {
     loadUser();
   }, [loadUser]);
 
+  // Keep long-lived web sessions fresh automatically (every 12 hours)
+  useEffect(() => {
+    if (!user) return undefined;
+    const refreshSession = () => {
+      if (!localStorage.getItem('cashcue_token')) return;
+      authApi
+        .refresh()
+        .then((res) => {
+          if (res?.token) {
+            localStorage.setItem('cashcue_token', res.token);
+          }
+        })
+        .catch(() => {
+          // Non-fatal; next API call will handle 401 if truly expired
+        });
+    };
+    const timer = setInterval(refreshSession, 12 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [user]);
+
   const loginSuccess = ({ token, user: loggedInUser }) => {
     localStorage.setItem('cashcue_token', token);
     const hydrated = mergeAvatarCache(loggedInUser);

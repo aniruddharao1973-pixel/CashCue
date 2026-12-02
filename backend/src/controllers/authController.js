@@ -27,7 +27,7 @@ function signToken(user) {
   return jwt.sign(
     { userId: user.id, email: user.email },
     getJwtSecret(),
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
   );
 }
 
@@ -390,10 +390,28 @@ async function getMe(req, res, next) {
   }
 }
 
+async function refreshToken(req, res, next) {
+  try {
+    const { rows } = await query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const userRow = rows[0];
+    const token = signToken(userRow);
+    return res.json({
+      token,
+      user: serializeUser(userRow),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
   login,
   getMe,
+  refreshToken,
   serializeUser,
   requestPasswordReset,
   verifyPasswordResetOtp,

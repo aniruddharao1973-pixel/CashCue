@@ -60,6 +60,7 @@ import com.cashcue.app.data.model.ProfileUpdateRequest
 import com.cashcue.app.data.model.SecurityActivityResponse
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
+import com.cashcue.app.service.SyncScheduler
 import com.cashcue.app.ui.components.PinKeypad
 import com.cashcue.app.ui.components.ProfileAvatar
 import com.cashcue.app.ui.components.StatusPill
@@ -97,7 +98,9 @@ fun SettingsScreen(
     var notifPermissionGranted by remember {
         mutableStateOf(BankNotificationListenerService.isNotificationServiceEnabled(context))
     }
-    var listenerBound by remember { mutableStateOf(sessionManager.listenerConnected) }
+    var listenerBound by remember {
+        mutableStateOf(BankNotificationListenerService.isServiceAlive() || sessionManager.listenerConnected)
+    }
     var lastNotifLog by remember { mutableStateOf(sessionManager.lastNotificationLog) }
     var pendingCount by remember { mutableStateOf(sessionManager.getPendingNotifications().size) }
     var batteryUnrestricted by remember {
@@ -105,12 +108,13 @@ fun SettingsScreen(
     }
 
     fun refreshListenerDiagnostics(requestRebind: Boolean = true) {
+        SyncScheduler.ensureWatchdogScheduled(context)
         notifPermissionGranted = if (requestRebind) {
-            BankNotificationListenerService.ensureListenerBound(context)
+            BankNotificationListenerService.ensureListenerBound(context, allowComponentToggle = true)
         } else {
             BankNotificationListenerService.isNotificationServiceEnabled(context)
         }
-        listenerBound = sessionManager.listenerConnected
+        listenerBound = notifPermissionGranted && (BankNotificationListenerService.isServiceAlive() || sessionManager.listenerConnected)
         lastNotifLog = sessionManager.lastNotificationLog
         pendingCount = sessionManager.getPendingNotifications().size
         batteryUnrestricted = BankNotificationListenerService.isIgnoringBatteryOptimizations(context)
@@ -354,13 +358,15 @@ fun SettingsScreen(
                         onClick = {
                             refreshListenerDiagnostics(requestRebind = true)
                             scope.launch {
+                                BankNotificationListenerService.refreshTokenIfNeeded(context, force = true)
+                                BankNotificationListenerService.catchUpActiveNotifications()
                                 BankNotificationListenerService.flushPending(context)
                                 refreshListenerDiagnostics(requestRebind = false)
                                 onShowToast(
                                     when {
                                         !notifPermissionGranted -> "Permission still disabled"
-                                        pendingCount > 0 -> "$pendingCount queued payment(s) waiting for connection"
-                                        listenerBound -> "Notification listener active"
+                                        pendingCount > 0 -> "$pendingCount queued payment(s) — auto-retry active"
+                                        listenerBound -> "24/7 Notification listener active"
                                         else -> "Rebind requested — toggle Notification Access off & on if still disconnected"
                                     },
                                     if (notifPermissionGranted && listenerBound && pendingCount == 0) ToastType.SUCCESS else ToastType.INFO
@@ -400,13 +406,36 @@ fun SettingsScreen(
                         Icon(Icons.Filled.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            text = "Allow Background Sync",
+                            text = "Allow Unrestricted Battery",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+
+                Text(
+                    text = BankNotificationListenerService.getOemGuidance(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+
+                OutlinedButton(
+                    onClick = { BankNotificationListenerService.openOemBackgroundSettings(context) },
+                    shape = RoundedCornerShape(13.dp),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.42f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6EE7B7)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(
+                        text = "24/7 Auto-Start & Background Settings",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 if (!notifPermissionGranted) {

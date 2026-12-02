@@ -3,6 +3,7 @@ const {
   register,
   login,
   getMe,
+  refreshToken,
   requestPasswordReset,
   verifyPasswordResetOtp,
   resetPassword,
@@ -22,5 +23,6 @@ router.post('/forgot-password/request', otpRateLimiter, requestPasswordReset);
 router.post('/forgot-password/verify', otpRateLimiter, verifyPasswordResetOtp);
 router.post('/forgot-password/reset', otpRateLimiter, resetPassword);
 router.get('/me', authMiddleware, getMe);
+router.post('/refresh', authMiddleware, refreshToken);
 
 module.exports = router;

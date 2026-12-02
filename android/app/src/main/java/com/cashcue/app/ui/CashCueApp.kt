@@ -1,6 +1,10 @@
 package com.cashcue.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +50,7 @@ import com.cashcue.app.data.model.PinUpdateRequest
 import com.cashcue.app.data.model.PinVerifyRequest
 import com.cashcue.app.data.remote.ApiClient
 import com.cashcue.app.service.BankNotificationListenerService
+import com.cashcue.app.service.SyncScheduler
 import com.cashcue.app.ui.components.CashCueFloatingNavBar
 import com.cashcue.app.ui.components.CashCueToastBanner
 import com.cashcue.app.ui.components.PinKeypad
@@ -105,8 +110,26 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                 if (!me.pinEnabled) {
                     unlocked = false
                 }
-                BankNotificationListenerService.ensureListenerBound(activity.applicationContext)
+                SyncScheduler.ensureWatchdogScheduled(activity.applicationContext)
+                BankNotificationListenerService.ensureListenerBound(
+                    activity.applicationContext,
+                    allowComponentToggle = true
+                )
+                BankNotificationListenerService.refreshTokenIfNeeded(activity.applicationContext)
                 BankNotificationListenerService.flushPending(activity.applicationContext)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    BankNotificationListenerService.isNotificationServiceEnabled(activity.applicationContext) &&
+                    ContextCompat.checkSelfPermission(
+                        activity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    ActivityCompat.requestPermissions(
+                        activity,
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        1001
+                    )
+                }
             } catch (e: HttpException) {
                 if (e.code() == 401) {
                     sessionManager.clearAuth()
@@ -215,14 +238,24 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
     var setupTriedNotif by remember { mutableStateOf(false) }
     var autoTriggerBatteryAfterNotif by remember { mutableStateOf(false) }
 
+    val resumeScope = rememberCoroutineScope()
     DisposableEffect(activity, loggedInState, showVaultGate, currentRoute) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && loggedInState && !showVaultGate) {
-                val nowNotif = BankNotificationListenerService.ensureListenerBound(activity.applicationContext)
+                SyncScheduler.ensureWatchdogScheduled(activity.applicationContext)
+                val nowNotif = BankNotificationListenerService.ensureListenerBound(
+                    activity.applicationContext,
+                    allowComponentToggle = true
+                )
                 val nowBattery = BankNotificationListenerService.isIgnoringBatteryOptimizations(activity.applicationContext)
                 val justGrantedNotif = !setupNotifEnabled && nowNotif
                 setupNotifEnabled = nowNotif
                 setupBatteryUnrestricted = nowBattery
+
+                resumeScope.launch {
+                    BankNotificationListenerService.refreshTokenIfNeeded(activity.applicationContext)
+                    BankNotificationListenerService.flushPending(activity.applicationContext)
+                }
 
                 if (justGrantedNotif && !nowBattery && autoTriggerBatteryAfterNotif) {
                     autoTriggerBatteryAfterNotif = false
@@ -230,7 +263,7 @@ fun CashCueApp(activity: FragmentActivity, sessionManager: SessionManager) {
                 } else if (nowNotif && nowBattery && (setupTriedNotif || autoTriggerBatteryAfterNotif)) {
                     setupTriedNotif = false
                     autoTriggerBatteryAfterNotif = false
-                    showToast("Auto-Sync is now live!", ToastType.SUCCESS)
+                    showToast("24/7 Auto-Sync is now live!", ToastType.SUCCESS)
                 }
             }
         }
