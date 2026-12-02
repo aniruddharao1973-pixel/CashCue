@@ -56,8 +56,8 @@ function detectTransactionType(text) {
   const incomingYouCredit = /\b(?:has\s+)?(?:paid|sent|transferred)\s+you\b|\byou\s+(?:received|got)\b/i;
 
   // Handle combined phrasing like "Your A/c XX1234 is debited by Rs.500 and credited to..."
-  const primaryAccountDebit = /(?:a\/c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:debited|deducted|charged|spent)\b/i;
-  const primaryAccountCredit = /(?:a\/c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:credited|deposited|refunded)\b/i;
+  const primaryAccountDebit = /\b(?:a\/?c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:debited|deducted|charged|spent)\b/i;
+  const primaryAccountCredit = /\b(?:a\/?c|acct|account|card)[^.]{0,40}\b(?:is\s+)?(?:credited|deposited|refunded)\b/i;
 
   if (primaryAccountDebit.test(text)) return 'debit';
   if (primaryAccountCredit.test(text)) return 'credit';
@@ -106,7 +106,7 @@ function extractBankName(title, body, packageName) {
 
 function extractMaskedAccount(text) {
   const patterns = [
-    /(?:a\/c|acct|account|card)(?:\s*(?:no\.?|number|ending(?:\s+with|\s+in)?))?\s*[:\-]?\s*[xX\*]*(\d{3,4})\b/i,
+    /\b(?:a\/?c|acct|account|card)(?:\s*(?:no\.?|number|ending(?:\s+with|\s+in)?))?\s*[:\-]?\s*[xX\*]*(\d{3,4})\b/i,
     /\b[xX\*]{2,}(\d{3,4})\b/,
   ];
   for (const regex of patterns) {

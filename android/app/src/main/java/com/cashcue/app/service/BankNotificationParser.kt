@@ -60,8 +60,8 @@ object BankNotificationParser {
         "Bank of India" to Regex("\\b(bank\\s*of\\s*india|boi)\\b", RegexOption.IGNORE_CASE)
     )
 
-    private val primaryDebitRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:debited|deducted|charged|spent)\\b", RegexOption.IGNORE_CASE)
-    private val primaryCreditRegex = Regex("(?:a/c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:credited|deposited|refunded)\\b", RegexOption.IGNORE_CASE)
+    private val primaryDebitRegex = Regex("\\b(?:a/?c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:debited|deducted|charged|spent)\\b", RegexOption.IGNORE_CASE)
+    private val primaryCreditRegex = Regex("\\b(?:a/?c|acct|account|card)[^.]{0,40}\\b(?:is\\s+)?(?:credited|deposited|refunded)\\b", RegexOption.IGNORE_CASE)
     private val incomingYouCreditRegex = Regex("\\b(?:has\\s+)?(?:paid|sent|transferred)\\s+you\\b|\\byou\\s+(?:received|got)\\b", RegexOption.IGNORE_CASE)
     private val debitRegex = Regex("\\b(debited|spent|paid|withdrawn|sent|deducted|purchase\\s+of|charged|payment\\s+(?:of|to|made|successful|completed)|transferred\\s+(?:to|from)|dr\\.?)\\b", RegexOption.IGNORE_CASE)
     private val creditRegex = Regex("\\b(credited|received|deposited|refunded|cr\\.?)\\b", RegexOption.IGNORE_CASE)
@@ -72,7 +72,7 @@ object BankNotificationParser {
     )
 
     private val accountPatterns = listOf(
-        Regex("(?:a/c|acct|account|card)(?:\\s*(?:no\\.?|number|ending(?:\\s+with|\\s+in)?))?\\s*[:\\-]?\\s*[xX*]*(\\d{3,4})\\b", RegexOption.IGNORE_CASE),
+        Regex("\\b(?:a/?c|acct|account|card)(?:\\s*(?:no\\.?|number|ending(?:\\s+with|\\s+in)?))?\\s*[:\\-]?\\s*[xX*]*(\\d{3,4})\\b", RegexOption.IGNORE_CASE),
         Regex("\\b[xX*]{2,}(\\d{3,4})\\b")
     )
 
