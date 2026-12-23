@@ -559,3 +559,37 @@ test('Security hardening: SVG avatar blocked, autoLock & audit logs work, OTP re
     .send({ pin: '2468' });
   assert.equal(blockedCheck.status, 429);
 });
+
+test('Merges same-bank multi-channel duplicate credit notifications and keeps richer counterparty', async () => {
+  const t1 = new Date().toISOString();
+  const t2 = new Date(Date.now() + 10000).toISOString();
+
+  const firstRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'Kotak Mahindra Bank',
+      body: 'Your Kotak Mahindra Bank A/C XXXX6272 is credited with Rs.27,185.00.',
+      packageName: 'com.msf.kbank.mobile',
+      receivedAt: t1,
+    });
+  assert.equal(firstRes.status, 201);
+  assert.equal(firstRes.body.processed, true);
+  assert.equal(firstRes.body.transaction.amount, 27185);
+  const createdId = firstRes.body.transaction.id;
+
+  const secondRes = await request(app)
+    .post('/api/notifications/ingest')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      title: 'VM-KOTAKB',
+      body: 'Rs.27,185.00 credited to your Kotak Mahindra Bank A/C XXXX6272 from FACTEYES SOFTWARE SOLUTIONS PVT LTD.',
+      packageName: 'com.google.android.apps.messaging',
+      receivedAt: t2,
+    });
+  assert.equal(secondRes.status, 200);
+  assert.equal(secondRes.body.processed, false);
+  assert.equal(secondRes.body.status, 'duplicate');
+  assert.equal(secondRes.body.transaction.id, createdId);
+  assert.match(secondRes.body.transaction.counterparty, /FACTEYES SOFTWARE SOLUTIONS PVT LTD/i);
+});

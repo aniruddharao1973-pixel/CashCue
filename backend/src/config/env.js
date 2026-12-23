@@ -34,15 +34,25 @@ function getJwtSecret() {
 }
 
 function getDbPoolConfig() {
+  const isVercel = process.env.VERCEL === '1';
   const baseReliability = {
+    max: isVercel ? 5 : 10,
     keepAlive: true,
     keepAliveInitialDelayMillis: 15000,
-    idleTimeoutMillis: 30000,
+    idleTimeoutMillis: isVercel ? 10000 : 30000,
     connectionTimeoutMillis: 10000,
   };
 
   if (process.env.DATABASE_URL && process.env.DATABASE_URL.trim()) {
-    return { ...baseReliability, connectionString: process.env.DATABASE_URL.trim() };
+    const connectionString = process.env.DATABASE_URL.trim();
+    const needsSsl =
+      /sslmode=require/i.test(connectionString) ||
+      (isVercel && !/localhost|127\.0\.0\.1/i.test(connectionString));
+    return {
+      ...baseReliability,
+      connectionString,
+      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    };
   }
 
   const host = (process.env.PGHOST || 'localhost').trim();

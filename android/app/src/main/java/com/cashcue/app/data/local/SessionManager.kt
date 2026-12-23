@@ -220,7 +220,8 @@ class SessionManager(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://cashcue.micrologicglobal.com/api/"
+        // Update to your deployed Vercel URL (e.g. "https://<your-app>.vercel.app/api/")
+        const val DEFAULT_BASE_URL = "http://10.0.2.2:5000/api/"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "cashcue_aes_gcm_key_v1"
         private const val ENC_PREFIX = "enc_v1:"

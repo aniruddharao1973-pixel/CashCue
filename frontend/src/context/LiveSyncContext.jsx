@@ -58,6 +58,7 @@ export function LiveSyncProvider({ children }) {
         .version()
         .then((v) => {
           if (disposed) return;
+          setConnected(true);
           if (silentInitial || versionRef.current === null) {
             versionRef.current = v.version;
             if (silentInitial && v.latestTransaction?.id) {

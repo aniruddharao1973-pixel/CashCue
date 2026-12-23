@@ -20,6 +20,7 @@ model User {
   biometricEnabled          Boolean           @default(false) @map("biometric_enabled")
   notificationAccessEnabled Boolean           @default(false) @map("notification_access_enabled")
   profilePhoto              String            @default("") @map("profile_photo")
+  autoLockSeconds           Int               @default(60) @map("auto_lock_seconds")
   createdAt                 DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -27,6 +28,8 @@ model User {
   categories                Category[]
   transactions              Transaction[]
   notificationLogs          NotificationLog[]
+  authEvents                AuthEvent[]
+  passwordResetOtps         PasswordResetOtp[]
 
   @@map("users")
 }
@@ -114,4 +117,38 @@ model NotificationLog {
 
   @@index([userId, receivedAt(sort: Desc)], map: "idx_notification_logs_user")
   @@map("notification_logs")
+}
+
+model AuthEvent {
+  id          Int      @id @default(autoincrement())
+  userId      Int?     @map("user_id")
+  email       String   @default("") @db.VarChar(255)
+  eventType   String   @map("event_type") @db.VarChar(32)
+  ipAddress   String   @default("") @map("ip_address") @db.VarChar(64)
+  userAgent   String   @default("") @map("user_agent")
+  deviceLabel String   @default("") @map("device_label") @db.VarChar(120)
+  reason      String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_auth_events_user_date")
+  @@index([email, createdAt(sort: Desc)], map: "idx_auth_events_email_date")
+  @@map("auth_events")
+}
+
+model PasswordResetOtp {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  identifier String    @db.VarChar(255)
+  otpHash    String    @map("otp_hash") @db.VarChar(64)
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_password_reset_otps_user")
+  @@map("password_reset_otps")
 }

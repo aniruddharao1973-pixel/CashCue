@@ -19,6 +19,12 @@ function resolveToken(req) {
 }
 
 router.get('/stream', (req, res) => {
+  // Serverless environments (Vercel) do not support long-lived SSE streams;
+  // clients automatically fall back to /api/events/version polling.
+  if (process.env.VERCEL === '1') {
+    return res.status(503).json({ error: 'SSE stream disabled in serverless mode; use /api/events/version polling' });
+  }
+
   const token = resolveToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Authentication required' });

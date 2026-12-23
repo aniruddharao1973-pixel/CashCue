@@ -103,36 +103,115 @@ async function ingestNotification(req, res, next) {
       type: d.type,
     });
 
-function isCounterpartyCompatible(a, b) {
+function isGenericCounterparty(counterparty, bankName) {
+  const norm = String(counterparty || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!norm) return true;
+  const normBank = String(bankName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (normBank && norm === normBank) return true;
+  return norm === 'unknown bank' || norm === 'bank' || norm === 'upi';
+}
+
+function isCounterpartyCompatible(a, b, bankNameA, bankNameB) {
+  if (isGenericCounterparty(a, bankNameA) || isGenericCounterparty(b, bankNameB)) {
+    return true;
+  }
   const normA = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const normB = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!normA || !normB) return true;
   return normA === normB || normA.startsWith(normB) || normB.startsWith(normA);
 }
 
 function isBankPlusUpiCompanionPair(existing, incoming) {
   const existingUnknown = !existing.bank_name || existing.bank_name === 'Unknown Bank';
   const incomingUnknown = !incoming.bankName || incoming.bankName === 'Unknown Bank';
-  // Only merge when one alert is from the bank app and the companion alert is from a UPI app (Unknown Bank)
+  // One alert is from the bank app/SMS and the companion alert is from a UPI app (Unknown Bank)
   return existingUnknown !== incomingUnknown;
 }
 
-    // Deduplicate true companion notifications (Bank app + UPI app) within +/- 30 seconds for the same person
+function isSameBankMultiChannelDuplicate(existing, incoming) {
+  const existingUnknown = !existing.bank_name || existing.bank_name === 'Unknown Bank';
+  const incomingUnknown = !incoming.bankName || incoming.bankName === 'Unknown Bank';
+  if (existingUnknown || incomingUnknown) return false;
+
+  if (existing.bank_name.trim().toLowerCase() !== incoming.bankName.trim().toLowerCase()) {
+    return false;
+  }
+
+  const existingAcc = String(existing.account_number_masked || '').trim().toLowerCase();
+  const incomingAcc = String(incoming.accountNumberMasked || '').trim().toLowerCase();
+  if (
+    existingAcc &&
+    incomingAcc &&
+    existingAcc !== 'xxxx0000' &&
+    incomingAcc !== 'xxxx0000' &&
+    existingAcc !== incomingAcc
+  ) {
+    return false;
+  }
+
+  const existingGeneric = isGenericCounterparty(existing.counterparty, existing.bank_name);
+  const incomingGeneric = isGenericCounterparty(incoming.counterparty, incoming.bankName);
+  // Only merge same-bank alerts without a shared reference when one alert is generic/blank
+  // (e.g. bank app alert without sender name) and the companion alert carries the specific counterparty.
+  // This preserves genuine back-to-back payments from the same person.
+  return existingGeneric !== incomingGeneric;
+}
+
+function isSameReferenceMatch(existing, incoming) {
+  const existingRef = String(existing.upi_reference || '').trim().toLowerCase();
+  const incomingRef = String(incoming.upiReference || '').trim().toLowerCase();
+  return existingRef.length >= 6 && incomingRef.length >= 6 && existingRef === incomingRef;
+}
+
+function pickRicherCounterparty(existing, incoming) {
+  const existingGeneric = isGenericCounterparty(existing.counterparty, existing.bank_name);
+  const incomingGeneric = isGenericCounterparty(incoming.counterparty, incoming.bankName);
+  if (existingGeneric && !incomingGeneric) return incoming.counterparty;
+  if (!existingGeneric && incomingGeneric) return existing.counterparty;
+  if (incoming.counterparty && incoming.counterparty.length > (existing.counterparty || '').length) {
+    return incoming.counterparty;
+  }
+  return existing.counterparty || incoming.counterparty || '';
+}
+
+    // Deduplicate companion & multi-channel notifications (same reference, Bank+UPI pair within 30s, or same-bank multi-channel within 90s)
+    const incomingRef = String(d.upiReference || '').trim();
     const companionRes = await query(
-      `SELECT * FROM transactions
+      `SELECT *, ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) AS diff_seconds
+       FROM transactions
        WHERE user_id = $1
          AND source = 'notification'
          AND type = $2
          AND amount = $3
-         AND ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 30
+         AND (
+           ABS(EXTRACT(EPOCH FROM (transaction_date - $4::timestamptz))) <= 90
+           OR ($5 <> '' AND LOWER(upi_reference) = LOWER($5))
+         )
        ORDER BY id DESC
-       LIMIT 5`,
-      [userId, d.type, d.amount, d.transactionDate]
+       LIMIT 10`,
+      [userId, d.type, d.amount, d.transactionDate, incomingRef]
     );
 
-    const companionMatch = companionRes.rows.find(
-      (row) => isBankPlusUpiCompanionPair(row, d) && isCounterpartyCompatible(row.counterparty, d.counterparty)
-    );
+    let mergeReason = 'Merged companion app notification';
+    const companionMatch = companionRes.rows.find((row) => {
+      if (isSameReferenceMatch(row, d)) {
+        mergeReason = 'Merged duplicate reference notification';
+        return true;
+      }
+      const diffSec = Number(row.diff_seconds || 0);
+      if (
+        diffSec <= 30 &&
+        isBankPlusUpiCompanionPair(row, d) &&
+        isCounterpartyCompatible(row.counterparty, d.counterparty, row.bank_name, d.bankName)
+      ) {
+        mergeReason = 'Merged companion app notification';
+        return true;
+      }
+      if (diffSec <= 90 && isSameBankMultiChannelDuplicate(row, d)) {
+        mergeReason = 'Merged multi-channel bank notification';
+        return true;
+      }
+      return false;
+    });
 
     if (companionMatch) {
       const existing = companionMatch;
@@ -148,10 +227,7 @@ function isBankPlusUpiCompanionPair(existing, incoming) {
         d.paymentApp
           ? d.paymentApp
           : existing.payment_app;
-      const nextCounterparty =
-        d.counterparty && d.counterparty.length > (existing.counterparty || '').length
-          ? d.counterparty
-          : existing.counterparty;
+      const nextCounterparty = pickRicherCounterparty(existing, d);
       const nextDescription = nextCounterparty
         ? `${existing.type === 'debit' ? 'Paid to' : 'Received from'} ${nextCounterparty}`
         : existing.description;
@@ -185,7 +261,7 @@ function isBankPlusUpiCompanionPair(existing, incoming) {
         title,
         body: body || title,
         status: 'duplicate',
-        reason: 'Merged companion app notification',
+        reason: mergeReason,
         transactionId: existing.id,
       });
 
@@ -219,7 +295,7 @@ function isBankPlusUpiCompanionPair(existing, incoming) {
       return res.status(200).json({
         processed: false,
         status: 'duplicate',
-        reason: 'Merged companion app notification',
+        reason: mergeReason,
         transaction: mergedTx,
       });
     }
