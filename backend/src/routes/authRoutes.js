@@ -4,6 +4,7 @@ const {
   login,
   getMe,
   refreshToken,
+  logoutAllSessions,
   requestPasswordReset,
   verifyPasswordResetOtp,
   resetPassword,
@@ -24,5 +25,6 @@ router.post('/forgot-password/verify', otpRateLimiter, verifyPasswordResetOtp);
 router.post('/forgot-password/reset', otpRateLimiter, resetPassword);
 router.get('/me', authMiddleware, getMe);
 router.post('/refresh', authMiddleware, refreshToken);
+router.post('/logout-all', authMiddleware, logoutAllSessions);
 
 module.exports = router;

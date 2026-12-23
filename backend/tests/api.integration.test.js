@@ -516,11 +516,18 @@ test('Security hardening: SVG avatar blocked, autoLock & audit logs work, OTP re
   assert.equal(resetRes.status, 200);
   assert.equal(resetRes.body.ok, true);
 
+  // Old JWT issued before password reset must now be revoked (401)
+  const revokedRes = await request(app)
+    .get('/api/auth/me')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(revokedRes.status, 401);
+
   const newLoginRes = await request(app)
     .post('/api/auth/login')
     .send({ email: testEmail, password: 'NewPassword456' });
   assert.equal(newLoginRes.status, 200);
   assert.ok(newLoginRes.body.token);
+  token = newLoginRes.body.token;
 
   // Trigger 1 failed password login so failedAttempts records it
   const wrongLoginRes = await request(app)

@@ -25,7 +25,7 @@ function serializeUser(row) {
 
 function signToken(user) {
   return jwt.sign(
-    { userId: user.id, email: user.email },
+    { userId: user.id, email: user.email, tv: Number(user.token_version || 1) },
     getJwtSecret(),
     { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
   );
@@ -91,6 +91,23 @@ async function dispatchOtpWebhook(userRow, otp) {
 }
 
 async function register(req, res, next) {
+  if (String(process.env.ALLOW_PUBLIC_REGISTRATION || '').toLowerCase() === 'false') {
+    return res.status(403).json({
+      error: 'Public registration is disabled on this server.',
+    });
+  }
+
+  const requiredInvite = (process.env.INVITE_CODE || '').trim();
+  if (requiredInvite) {
+    const providedInvite = String(req.body.inviteCode || '').trim();
+    const validInvite =
+      providedInvite.length === requiredInvite.length &&
+      crypto.timingSafeEqual(Buffer.from(providedInvite), Buffer.from(requiredInvite));
+    if (!validInvite) {
+      return res.status(403).json({ error: 'Valid invite code is required to register.' });
+    }
+  }
+
   const client = await pool.connect();
   try {
     const fullName = String(req.body.fullName || '').trim();
@@ -202,8 +219,16 @@ async function requestPasswordReset(req, res, next) {
       return res.status(400).json({ error: 'Please enter your registered email or phone number' });
     }
 
+    const isProd = process.env.NODE_ENV === 'production';
     const userRow = await findUserByIdentifier(identifier);
     if (!userRow) {
+      if (isProd) {
+        return res.json({
+          ok: true,
+          message: 'If an account exists for that email or phone, a 6-digit OTP has been sent.',
+          expiresInSeconds: 600,
+        });
+      }
       return res.status(404).json({
         error: 'No CashCue account found with that email or phone number',
       });
@@ -225,7 +250,13 @@ async function requestPasswordReset(req, res, next) {
     );
 
     const webhookSent = await dispatchOtpWebhook(userRow, otp);
-    const strictMode = process.env.OTP_DELIVERY_MODE === 'strict' && webhookSent;
+    if (isProd && !webhookSent) {
+      return res.status(503).json({
+        error: 'Password reset delivery is not configured on this server. Please contact the administrator.',
+      });
+    }
+
+    const strictMode = isProd || (process.env.OTP_DELIVERY_MODE === 'strict' && webhookSent);
     const isEmailTarget = identifier.includes('@');
     const maskedTarget = maskTarget(isEmailTarget ? userRow.email : userRow.phone || identifier, isEmailTarget);
 
@@ -257,7 +288,7 @@ async function verifyPasswordResetOtp(req, res, next) {
 
     const userRow = await findUserByIdentifier(identifier);
     if (!userRow) {
-      return res.status(404).json({ error: 'Account not found' });
+      return res.status(400).json({ error: 'Invalid email/phone or OTP.' });
     }
 
     const { rows } = await query(
@@ -349,7 +380,10 @@ async function resetPassword(req, res, next) {
 
     const passwordHash = await bcrypt.hash(newPassword, getBcryptRounds());
     const { rows: userRows } = await query(
-      `UPDATE users SET password_hash = $1, updated_at = NOW()
+      `UPDATE users
+       SET password_hash = $1,
+           token_version = token_version + 1,
+           updated_at = NOW()
        WHERE id = $2
        RETURNING id, email`,
       [passwordHash, decoded.userId]
@@ -407,11 +441,24 @@ async function refreshToken(req, res, next) {
   }
 }
 
+async function logoutAllSessions(req, res, next) {
+  try {
+    await query(
+      'UPDATE users SET token_version = token_version + 1, updated_at = NOW() WHERE id = $1',
+      [req.user.id]
+    );
+    return res.json({ ok: true, message: 'All active sessions have been revoked.' });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
   login,
   getMe,
   refreshToken,
+  logoutAllSessions,
   serializeUser,
   requestPasswordReset,
   verifyPasswordResetOtp,

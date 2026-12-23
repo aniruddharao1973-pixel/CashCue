@@ -184,6 +184,32 @@ async function verifyPin(req, res, next) {
       });
     }
 
+    // Serverless-safe DB check: enforce 5 failed PIN attempts per 15 min across cold starts
+    const { rows: dbFailRows } = await query(
+      `SELECT COUNT(*)::int AS fail_count,
+              EXTRACT(EPOCH FROM (MIN(created_at) + INTERVAL '15 minutes' - NOW()))::int AS retry_sec
+       FROM auth_events
+       WHERE user_id = $1
+         AND event_type = 'pin_failed'
+         AND created_at >= NOW() - INTERVAL '15 minutes'
+         AND created_at > COALESCE(
+           (SELECT MAX(created_at) FROM auth_events WHERE user_id = $1 AND event_type = 'pin_updated'),
+           TO_TIMESTAMP(0)
+         )`,
+      [req.user.id]
+    );
+    const dbFails = Number(dbFailRows[0]?.fail_count || 0);
+    if (dbFails >= 5) {
+      const retryAfterSeconds = Math.max(1, Number(dbFailRows[0]?.retry_sec || 60));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many incorrect PIN attempts. Try again in ${Math.ceil(
+          retryAfterSeconds / 60
+        )} minute(s).`,
+        retryAfterSeconds,
+      });
+    }
+
     const pin = String(req.body.pin || '').trim();
     const { rows } = await query('SELECT pin_enabled, pin_hash FROM users WHERE id = $1', [
       req.user.id,

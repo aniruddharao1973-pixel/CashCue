@@ -21,6 +21,7 @@ model User {
   notificationAccessEnabled Boolean           @default(false) @map("notification_access_enabled")
   profilePhoto              String            @default("") @map("profile_photo")
   autoLockSeconds           Int               @default(60) @map("auto_lock_seconds")
+  tokenVersion              Int               @default(1) @map("token_version")
   createdAt                 DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
