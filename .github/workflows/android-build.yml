@@ -1,0 +1,38 @@
+name: CashCue Android APK Build
+
+on:
+  push:
+    branches: [main, dev, aniruddh-dev]
+  pull_request:
+    branches: [main, dev, aniruddh-dev]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build Android Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Run unit tests & build Debug APK
+        working-directory: android
+        run: gradle testDebugUnitTest assembleDebug
+
+      - name: Upload CashCue Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CashCue-Android-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
